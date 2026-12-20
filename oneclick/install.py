@@ -733,6 +733,11 @@ def main():
     if not is_linux and not is_mac:
         die("仅支持 Linux / macOS")
     if is_linux and os.geteuid() != 0:
+        # 像官方 manager.sh 一样：非 root 且有 sudo 时自动提权重跑
+        if shutil.which("sudo") and not os.environ.get("SLC_ELEVATED"):
+            env = dict(os.environ, SLC_ELEVATED="1")
+            os.execvpe("sudo", ["sudo", sys.executable,
+                                str(Path(__file__).resolve())] + sys.argv[1:], env)
         die("请以 root 运行（sudo）")
     if is_mac and os.geteuid() != 0:
         warn("macOS 上以普通用户运行，将使用指定安装目录（默认已改为当前目录）")
