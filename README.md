@@ -9,19 +9,39 @@
 
 > 仅供学习研究，请遵守软件许可协议。
 
-## 一键安装
+## 一键安装（和官方一样一条命令）
+
+官方是 `bash -c "$(curl -fsSLk https://waf-ce.chaitin.cn/release/latest/manager.sh)"`，
+本项目对应：
 
 ```bash
-# 放在仓库根目录，或直接 curl 下载这个脚本
-sudo bash safeline-oneclick.sh
+bash -c "$(curl -fsSLk https://raw.githubusercontent.com/exclocat412/safeline-ce-crack/main/safeline-oneclick.sh)"
+```
 
-# 常用参数
-sudo bash safeline-oneclick.sh --edition 1        # 专业版（默认商业版 edition=2）
-sudo bash safeline-oneclick.sh --port 9445        # 改面板端口
-sudo bash safeline-oneclick.sh --demo             # 附带演示上游站点并自动建站
-sudo bash safeline-oneclick.sh --offline-tar /path/offline-images-amd64.tar
-sudo bash safeline-oneclick.sh --keep-auth-api    # 保留授权接口
-sudo bash safeline-oneclick.sh --uninstall --yes  # 卸载
+等价的一行（先下载再跑，方便传参）：
+
+```bash
+curl -fsSLk -o /tmp/safeline-install.sh https://raw.githubusercontent.com/exclocat412/safeline-ce-crack/main/safeline-oneclick.sh && sudo bash /tmp/safeline-install.sh
+```
+
+常用参数（追加在命令末尾）：
+
+```bash
+# 附带演示上游站点并自动建站
+bash -c "$(curl -fsSLk https://raw.githubusercontent.com/exclocat412/safeline-ce-crack/main/safeline-oneclick.sh)" -- --demo
+
+sudo bash /tmp/safeline-install.sh --edition 1        # 专业版（默认商业版 edition=2）
+sudo bash /tmp/safeline-install.sh --port 9445        # 改面板端口
+sudo bash /tmp/safeline-install.sh --demo             # 附带演示上游站点并自动建站
+sudo bash /tmp/safeline-install.sh --offline-tar /path/offline-images-amd64.tar
+sudo bash /tmp/safeline-install.sh --keep-auth-api    # 保留授权接口
+sudo bash /tmp/safeline-install.sh --uninstall --yes  # 卸载
+```
+
+若走 jsDelivr 镜像（国内更快）：
+
+```bash
+bash -c "$(curl -fsSLk https://cdn.jsdelivr.net/gh/exclocat412/safeline-ce-crack@main/safeline-oneclick.sh)"
 ```
 
 macOS（Docker Desktop / colima）：
