@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="-" type="image/png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="commit" content="undefined" />
+    <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="pragram" content="no-cache">
+    <!-- <title>SafeLine Waf Community Edition</title> -->
+    <style type="text/css">
+      @font-face {
+        font-family: "Mono";
+        src: url("/fonts/Mono.ttf");
+        font-weight: normal;
+        font-style: normal;
+      }
+      @font-face {
+        font-family: "Mono-Bold";
+        src: url("/fonts/JetBrainsMono-Bold.ttf");
+      }
+      @font-face {
+        font-family: "AlimamaShuHeiTi";
+        src: url("/fonts/AlimamaShuHeiTi-Bold.woff2");
+      }
+      @font-face {
+        font-family: "CAI978";
+        src: url("/fonts/CAI978.ttf");
+      }
+    </style>
+    <!-- ECharts / 地图 / Markdown / Geo 脚本不再全局加载，由对应页面按需动态注入
+         （src/utils/chartAssets.ts），避免登录页首屏加载无关大资源。 -->
+<script>
+/* slc license-less stub: intercept license APIs in-page (no network calls) */
+(function(){
+  var LICENSE_PATHS = {
+    '/api/open/system/authorize': 1,
+    '/api/open/system/edition': 1,
+    '/api/open/system/license/status': 1,
+    '/api/open/system/license/expiry/acknowledge': 1,
+    '/api/open/system/license/expired/confirm-downgrade': 1,
+    '/api/open/test/ack-river-warning': 1,
+    '/api/open/Commercial/downgrade': 1
+  };
+  var AUTH = {
+    user_id: 1, role: 1, state: 'approved', version: 2,
+    licensed_edition: 2, effective_edition: 2,
+    org_id: '', org_name: '', river_url: '',
+    expired_at: 4102444800, timeout: false, pwd_updated_at: 0,
+    river_disconnected_duration: 0, river_warning_shown_today: false,
+    prompt_type: 'none', days_until_expiry: 36500, license_expiry_phase: 'none',
+    authorization: {status:'valid', edition:2, licensed_edition:2, effective_edition:2, state:'approved'}
+  };
+  function resp(path, method){
+    if (path === '/api/open/system/authorize') {
+      return method === 'GET'
+        ? {data: JSON.parse(JSON.stringify(AUTH)), err: null, msg: ''}
+        : {data: {}, err: null, msg: ''};
+    }
+    if (path === '/api/open/system/edition') {
+      return {data: {version:2, licensed_edition:2, effective_edition:2, state:'approved', authorization:AUTH.authorization}, err:null, msg:''};
+    }
+    if (path === '/api/open/system/license/status') {
+      return {data: {state:'valid', expired_at:4102444800, days_until_expiry:36500, license_expiry_phase:'none', prompt_type:'none', river_disconnected_duration:0, licensed_edition:2, effective_edition:2, authorization:AUTH.authorization}, err:null, msg:''};
+    }
+    if (path === '/api/open/Commercial/downgrade') {
+      return {data:{status:false, required:false}, err:null, msg:''};
+    }
+    if (LICENSE_PATHS[path]) return {data:{}, err:null, msg:''};
+    return null;
+  }
+  function getPath(u){ try { return new URL(u, location.href).pathname; } catch(e){ return u ? String(u).split('?')[0] : ''; } }
+  var origFetch = window.fetch ? window.fetch.bind(window) : null;
+  if (origFetch) {
+    window.fetch = function(input, init){
+      var url = (typeof input === 'string') ? input : (input && input.url) || '';
+      var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+      var b = resp(getPath(url), method);
+      if (b) return Promise.resolve(new Response(JSON.stringify(b), {status:200, headers:{'Content-Type':'application/json'}}));
+      return origFetch(input, init);
+    };
+  }
+  var XO = XMLHttpRequest.prototype.open, XS = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function(method, url){ this.__slc_m = (method||'GET').toUpperCase(); this.__slc_u = url; return XO.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function(){
+    var b = resp(getPath(this.__slc_u), this.__slc_m || 'GET');
+    if (b) {
+      var self = this, txt = JSON.stringify(b);
+      Object.defineProperty(this, 'readyState', {value:4, configurable:true});
+      Object.defineProperty(this, 'status', {value:200, configurable:true});
+      Object.defineProperty(this, 'responseText', {value:txt, configurable:true});
+      Object.defineProperty(this, 'response', {value:txt, configurable:true});
+      this.getResponseHeader = function(h){ return /content-type/i.test(h||'') ? 'application/json' : null; };
+      this.getAllResponseHeaders = function(){ return 'content-type: application/json\r\n'; };
+      setTimeout(function(){ try { self.onreadystatechange && self.onreadystatechange(); self.onload && self.onload(); } catch(e){} }, 0);
+      return;
+    }
+    return XS.apply(this, arguments);
+  };
+  function hideExpiry(){
+    try {
+      var nodes = document.querySelectorAll('div,span,p,li');
+      for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        if (el.children.length <= 2 && /^\s*\d+\s*天后到期\s*$/.test(el.textContent || '')) {
+          el.style.display = 'none';
+        }
+      }
+    } catch(e){}
+  }
+  try {
+    new MutationObserver(hideExpiry).observe(document.documentElement, {childList:true, subtree:true, characterData:true});
+    document.addEventListener('DOMContentLoaded', hideExpiry);
+    hideExpiry();
+  } catch(e){}
+})();
+</script>
+
+    <script type="module" crossorigin src="/assets/index-BgJGzf8J.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/react-BIfcF4be.js">
+    <link rel="modulepreload" crossorigin href="/assets/mui-NZClFKmc.js">
+    
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      // define resize throttle event
+      (function () {
+        var timer = 0;
+        var event = new Event("lazy_resize");
+        window.addEventListener("resize", function () {
+          clearTimeout(timer);
+          timer = setTimeout(function () {
+            window.dispatchEvent(event);
+          }, 1000);
+        });
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,11 @@
+.env
+data/
+logs/
+*.tar
+*.tar.gz
+*.zip
+*.bin
+__pycache__/
+.DS_Store
+safeline-*/
+resources/

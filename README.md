@@ -1,0 +1,73 @@
+# SafeLine CE 授权解锁 / 去授权接口 / 一键安装
+
+针对官方 **SafeLine（雷池 WAF）社区版 9.4.7** 的本地研究工具：
+
+- 用本机 `.env` 里的 `MGT_LICENSE_INTEGRITY_KEY` 自签商业版 license（HMAC-SHA256），不改二进制
+- 断开官方 River 的 `ValidateCode`，屏蔽官方域名，关闭云威胁情报，运行期完全离线
+- 把对外 `/api` 的授权接口全部移除（404），前端用页面内 stub 固定为商业版
+- 单文件一键安装，效果类似官方 `manager.sh`
+
+> 仅供学习研究，请遵守软件许可协议。
+
+## 一键安装
+
+```bash
+# 放在仓库根目录，或直接 curl 下载这个脚本
+sudo bash safeline-oneclick.sh
+
+# 常用参数
+sudo bash safeline-oneclick.sh --edition 1        # 专业版（默认商业版 edition=2）
+sudo bash safeline-oneclick.sh --port 9445        # 改面板端口
+sudo bash safeline-oneclick.sh --demo             # 附带演示上游站点并自动建站
+sudo bash safeline-oneclick.sh --offline-tar /path/offline-images-amd64.tar
+sudo bash safeline-oneclick.sh --keep-auth-api    # 保留授权接口
+sudo bash safeline-oneclick.sh --uninstall --yes  # 卸载
+```
+
+macOS（Docker Desktop / colima）：
+
+```bash
+bash safeline-oneclick.sh --dir ~/safeline --port 9443 --demo
+```
+
+## 已有 SafeLine 的机器只解锁
+
+```bash
+python3 safeline_crack.py --dir /data/safeline --edition 2 --offline
+python3 safeline_noauth.py --dir /data/safeline
+```
+
+## 文件
+
+| 路径 | 说明 |
+|---|---|
+| `safeline_crack.py` | license 伪造 + 断 River + 离线配置 |
+| `safeline_noauth.py` | 移除对外授权接口 |
+| `safeline-oneclick.sh` | 单文件一键安装（内嵌下面三个脚本） |
+| `oneclick/install.py` | 一键安装器本体 |
+| `oneclick/install.sh` | 薄包装 |
+| `lab/docker-compose.yaml` | 本地验证用完整栈（含 tengine + 演示上游） |
+| `lab/forge_license.py` | 最小 license 伪造脚本 |
+| `docs/README.full.md` | 完整原理、逆向格式、验证记录 |
+
+## 离线镜像
+
+镜像 tar（约 665 MB arm64 / 723 MB amd64）超出 GitHub 仓库单文件限制，请放到
+GitHub Releases 附件或自行 `docker save`：
+
+```bash
+# 联网的同架构机器上
+docker pull chaitin/safeline-mgt:9.4.7   # 其余 6 个镜像同理
+docker save -o offline-images-amd64.tar chaitin/safeline-*:9.4.7 \
+  chaitin/safeline-postgres:15.18 nginx:1.27-alpine
+```
+
+## 原理摘要
+
+- license 记录在 Postgres `mgt_options(key='license')`，签名：
+  `HMAC-SHA256(ASCII(MGT_LICENSE_INTEGRITY_KEY), "<code>|<state>|<org_id>|<org_name>|<expired_at>|<version>|<updated_at.Unix>|false|false|false||||0")`
+- 默认 compose 下 `RIVER_CN_CAPABILITY_GATE=off`、`ENTITLEMENT_CONSUMER_VERIFY=off`，
+  mgt 直接采信 `detail.version` 作为 edition（1=专业版，2=商业版）
+- 但 mgt 会把 `detail.code` 发给 `rivers.chaitin.cn` 校验，约 2 分钟后返回 INVALID 并降级，
+  所以脚本注入 `RIVER_ADDR=127.0.0.1:1` 断开 River
+- 详见 [docs/README.full.md](docs/README.full.md)
