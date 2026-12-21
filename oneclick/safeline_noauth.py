@@ -19,6 +19,8 @@ SafeLine CE「去授权接口」改造
     python3 safeline_noauth.py --dir /data/safeline
 """
 import argparse
+import gzip
+import os
 import re
 import shutil
 import subprocess
@@ -29,13 +31,20 @@ from pathlib import Path
 
 MGT = "safeline-mgt"
 
-NGINX_BLOCK = """
-    # ---- license APIs removed externally (404); frontend uses in-page stub ----
-    location = /api/open/Commercial/downgrade { return 404; }
-    location = /api/open/test/ack-river-warning { return 404; }
-    location ~ ^/api/open/system/(authorize|edition|license)(/|$) { return 404; }
-    location = /api/open/system/channel { return 404; }
-"""
+# 9.4.7 的反向工程补丁：把授权相关路由的 options 指针指向全零 rodata，
+# 使 mgt 启动时 routes.Add 跳过这些路由（不是 nginx 层 404，后端路由本身不存在）。
+RELEASE_TAG = "v1.0.3"
+PATCHED_MGT = {
+    "amd64": ("safeline-mgt-9.4.7-amd64.patched.gz",
+              "0fa38ec8d6350c05de68732616cd476f0b5230ed67d8bc131bf4376c816bef86"),
+    "arm64": ("safeline-mgt-9.4.7-arm64.patched.gz",
+              "edcb73b6f94f3eac83dd41cf89de86339388a86c05357b429898275e8974c28e"),
+}
+# 官方 9.4.7 镜像里原始 UPX 打包 mgt 的 sha256，用于确认镜像与补丁匹配
+ORIG_MGT = {
+    "amd64": "18db77b2e65fd3cb3587f07d40e462966c83e62739ae2e9bd9c1fe5f24c2a888",
+    "arm64": "c9619700d0b3850ee948fa14ad27026e3d583ce27d1ee6d02f2325799f541d62",
+}
 
 STUB = r'''<script>
 /* slc license-less stub: intercept license APIs in-page (no network calls) */
@@ -262,16 +271,6 @@ def extract_from_image(image, dst_dir):
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
-def patch_nginx(text):
-    if "location ~ ^/api/open/system/(authorize|edition|license)(/|$)" in text:
-        return text
-    # 插入到第一个 server 的 location /api 之前
-    m = re.search(r"\n(?:\s*)location /api\s*\{", text)
-    if not m:
-        die("mgt 的 default.conf 里找不到 location /api，无法注入 404 规则")
-    return text[:m.start()] + "\n" + NGINX_BLOCK + text[m.start():]
-
-
 def patch_index(text):
     if "slc license-less stub" in text:
         return text
@@ -315,6 +314,7 @@ def ensure_compose_mounts(install_dir):
         for name, target in (
             ("mgt_nginx_default.conf", "/etc/nginx/conf.d/default.conf:ro"),
             ("mgt_static_index.html", "/app/static/index.html:ro"),
+            ("mgt_patched", "/app/mgt:ro"),
         ):
             if name in block:
                 continue
@@ -329,9 +329,122 @@ def ensure_compose_mounts(install_dir):
     return changed
 
 
+def ensure_selfcheck_off(install_dir):
+    """改过 mgt 二进制 .text 后，必须关闭官方 text 段自检，否则 edition 会被降为 0。"""
+    changed = False
+    compose = find_compose_file(install_dir)
+    if compose:
+        path = install_dir / compose
+        text = path.read_text(errors="replace")
+        new = text.replace("RIVER_SELFCHECK=${RIVER_SELFCHECK:-audit}",
+                           "RIVER_SELFCHECK=${RIVER_SELFCHECK:-off}")
+        new = new.replace("RIVER_SELFCHECK=audit", "RIVER_SELFCHECK=off")
+        if new != text:
+            path.write_text(new)
+            changed = True
+    envp = install_dir / ".env"
+    if envp.is_file():
+        t = envp.read_text(errors="replace")
+        new = t.replace("RIVER_SELFCHECK=audit", "RIVER_SELFCHECK=off")
+        if new != t:
+            envp.write_text(new)
+            changed = True
+    if changed:
+        log("已将 RIVER_SELFCHECK 设为 off（关闭内置 text 段自检，避免授权被降级）")
+
+
+def get_mgt_arch(image):
+    p = run(["docker", "image", "inspect", "--format", "{{.Architecture}}", image])
+    a = p.stdout.strip()
+    if a in ("arm64", "aarch64"):
+        return "arm64"
+    if a in ("amd64", "x86_64"):
+        return "amd64"
+    die("无法识别 mgt 镜像架构: %r" % a)
+
+
+def sha256_file(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def prepare_patched_mgt(install_dir, image, mgt_file=None):
+    """准备已从后端删除授权路由的 mgt 可执行文件，返回宿主机路径。"""
+    if "9.4.7" not in image:
+        die("当前仅支持 9.4.7 的 mgt 镜像，检测到: %s" % image)
+    dst = install_dir / "overrides" / "mgt_patched"
+    if mgt_file:
+        src = Path(mgt_file).expanduser().resolve()
+        if not src.is_file():
+            die("--mgt-file 不存在: %s" % src)
+        if src.suffix == ".gz":
+            with gzip.open(src, "rb") as fi, open(dst, "wb") as fo:
+                shutil.copyfileobj(fi, fo)
+        else:
+            shutil.copyfile(src, dst)
+    else:
+        arch = get_mgt_arch(image)
+        name, digest = PATCHED_MGT[arch]
+        p = run(["docker", "create", image])
+        if p.returncode != 0:
+            die("docker create 失败: " + p.stderr.strip())
+        cid = p.stdout.strip()
+        tmpdir = Path(tempfile.mkdtemp(prefix="slc-orig-"))
+        try:
+            tmp_orig = tmpdir / "mgt"
+            q = run(["docker", "cp", cid + ":/app/mgt", str(tmp_orig)])
+            if q.returncode != 0:
+                die("docker cp :/app/mgt 失败: " + q.stderr.strip())
+            orig_sha = sha256_file(tmp_orig)
+            if orig_sha != ORIG_MGT[arch]:
+                die("镜像中的 mgt 与 9.4.7 补丁不匹配（%s），拒绝替换" % orig_sha[:16])
+        finally:
+            run(["docker", "rm", "-f", cid])
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        if dst.is_file() and sha256_file(dst) == digest:
+            pass
+        else:
+            url = ("https://github.com/exclocat412/safeline-ce-crack/releases/"
+                   "download/%s/%s" % (RELEASE_TAG, name))
+            local_gz = dst.parent / name
+            tmp_gz = dst.with_suffix(".download.gz")
+            tmp = dst.with_suffix(".download")
+            src_gz = None
+            if local_gz.is_file():
+                src_gz = local_gz
+                log("使用本地 patched mgt (%s) → %s" % (arch, dst))
+            else:
+                log("下载已删除授权路由的 mgt (%s) → %s" % (arch, dst))
+                q = run(["curl", "-fsSL", "-m", "180", "-o", str(tmp_gz), url])
+                if q.returncode != 0 or not tmp_gz.is_file():
+                    die("下载 patched mgt 失败: %s\n    可用 --mgt-file 或把 %s 放到 overrides/ 下" %
+                        (q.stderr.strip() or url, name))
+                src_gz = tmp_gz
+            try:
+                with gzip.open(src_gz, "rb") as fi, open(tmp, "wb") as fo:
+                    shutil.copyfileobj(fi, fo)
+                got = sha256_file(tmp)
+                if got != digest:
+                    die("patched mgt 校验失败: 期望 %s 实际 %s" % (digest, got))
+                os.replace(tmp, dst)
+            finally:
+                for pth in (tmp, tmp_gz):
+                    try:
+                        pth.unlink()
+                    except OSError:
+                        pass
+    os.chmod(dst, 0o755)
+    return dst
+
+
 def main():
     ap = argparse.ArgumentParser(description="SafeLine CE 去授权接口")
     ap.add_argument("--dir", help="安装目录（默认自动探测）")
+    ap.add_argument("--mgt-file", help="本地已打补丁的 mgt 可执行文件（离线/手动指定）")
     args = ap.parse_args()
 
     if run(["docker", "inspect", MGT]).returncode != 0:
@@ -345,16 +458,16 @@ def main():
     image = get_mgt_image()
     log("从镜像 %s 提取原始文件 → %s" % (image, overrides))
     extract_from_image(image, overrides)
-    conf_p = overrides / "mgt_nginx_default.conf"
     idx_p = overrides / "mgt_static_index.html"
-    conf_p.write_text(patch_nginx(conf_p.read_text()))
     idx_p.write_text(patch_index(idx_p.read_text()))
-    log("已生成：nginx 404 规则 + 前端 license 接口 stub")
+    prepare_patched_mgt(install_dir, image, args.mgt_file)
+    log("已生成：mgt 后端路由补丁 + 前端 license 接口 stub")
 
     if ensure_compose_mounts(install_dir):
         log("已向 compose 的 safeline-mgt 服务添加静态覆盖挂载（备份 .bak-slc 已保留）")
     else:
         log("compose 已包含覆盖挂载，跳过修改")
+    ensure_selfcheck_off(install_dir)
 
     compose = find_compose_file(install_dir)
     base = run(["docker", "compose", "version"])
@@ -375,7 +488,7 @@ def main():
     tok = run(["docker", "exec", MGT, "sh", "-c", "cat /proc/1/environ >/dev/null 2>&1; true"])
     for ep in ("/api/open/system/edition", "/api/open/system/authorize",
                "/api/open/system/license/status", "/api/open/Commercial/downgrade",
-               "/api/open/test/ack-river-warning"):
+               "/api/open/test/ack-river-warning", "/api/open/system/channel"):
         q = run(["docker", "exec", MGT, "sh", "-c",
                  "curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:1443" + ep])
         log("%-42s → HTTP %s" % (ep, q.stdout.strip() or "?"))

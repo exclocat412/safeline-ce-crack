@@ -2,9 +2,10 @@
 
 针对官方 **SafeLine（雷池 WAF）社区版 9.4.7** 的本地研究工具：
 
-- 用本机 `.env` 里的 `MGT_LICENSE_INTEGRITY_KEY` 自签商业版 license（HMAC-SHA256），不改二进制
+- 用本机 `.env` 里的 `MGT_LICENSE_INTEGRITY_KEY` 自签商业版 license（HMAC-SHA256）
+- 对 mgt 9.4.7 做定点二进制补丁，把授权/版本通道路由**从后端路由表中删除**；关闭内置 text 段自检 `RIVER_SELFCHECK`
 - 断开官方 River 的 `ValidateCode`，屏蔽官方域名，关闭云威胁情报，运行期完全离线
-- 把对外 `/api` 的授权接口全部移除（404），前端用页面内 stub 固定为商业版
+- 前端用页面内 stub 固定为商业版；授权接口在外网返回后端 404（不是 nginx 假 404）
 - 隐藏界面里的官方链接、Beta 版本体验计划、版本通道、更新提示；屏蔽更新通道接口
 - 单文件一键安装，效果类似官方 `manager.sh`
 
@@ -58,25 +59,32 @@ python3 safeline_crack.py --dir /data/safeline --edition 2 --offline
 python3 safeline_noauth.py --dir /data/safeline
 ```
 
-### 已有安装更新界面精简（去掉 Beta/更新/官方链接）
+### 已有安装更新（删除后端授权路由 + 界面精简）
 
-不重装、不动数据和管理员密码，只重做前端覆盖并重建 mgt：
+不重装、不动数据和管理员密码，只重做前端覆盖、替换 mgt 二进制并重建 mgt：
 
 ```bash
 curl -fsSLk -o /tmp/safeline_noauth.py https://raw.githubusercontent.com/exclocat412/safeline-ce-crack/main/safeline_noauth.py
 sudo python3 /tmp/safeline_noauth.py --dir /data/safeline
 ```
 
-完成后浏览器强制刷新（Ctrl+F5）。会隐藏：右上角「技术交流群」、Beta 版本体验计划卡片、
-侧边栏 Version/雷池官网/采购咨询/帮助文档、系统信息里的「版本通道」；
-`/api/open/system/channel` 返回 404，`/api/open/system` 的更新字段被前端清零。
+脚本会下载对应架构的 patched mgt（约 14MB，SHA256 校验）到 `overrides/mgt_patched` 并挂载，
+随后从后端路由表中删除授权相关路由并重建 mgt；同时把 compose 的 `RIVER_SELFCHECK` 设为 `off`
+（否则 mgt 内置 text 段自检会因二进制补丁把 edition 降为 0）。
+
+- 需要联网下载；离线可提前把 `safeline-mgt-9.4.7-<arch>.patched.gz` 放到 `overrides/`，或加 `--mgt-file /path/to/patched-mgt`
+- 换用补丁版后，`/api/open/system/edition`、`/api/open/system/authorize*`、`/api/open/system/license/*`、
+  `/api/open/Commercial/downgrade`、`/api/open/test/ack-river-warning`、`/api/open/system/channel`
+  在 mgt 后端本身就不存在（返回 `404 page not found`）
+- 完成后浏览器强制刷新（Ctrl+F5）。隐藏：右上角「技术交流群」、Beta 版本体验计划卡片、
+  侧边栏 Version/雷池官网/采购咨询/帮助文档、系统信息里的「版本通道」
 
 ## 文件
 
 | 路径 | 说明 |
 |---|---|
 | `safeline_crack.py` | license 伪造 + 断 River + 离线配置 |
-| `safeline_noauth.py` | 移除对外授权接口 |
+| `safeline_noauth.py` | 删除 mgt 授权路由 + 前端 stub + 隐藏官方/Beta 入口 |
 | `safeline-oneclick.sh` | 单文件一键安装（内嵌下面三个脚本） |
 | `oneclick/install.py` | 一键安装器本体 |
 | `oneclick/install.sh` | 薄包装 |

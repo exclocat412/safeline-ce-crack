@@ -1,3 +1,5 @@
+> 更新：`safeline_noauth.py` 现在会对 mgt 9.4.7 二进制做定点补丁，真正删除授权/版本通道后端路由，并把 compose 的 `RIVER_SELFCHECK` 置为 `off`。
+
 # SafeLine（雷池 WAF 社区版）会员/商业版授权本地解锁
 
 > 目标：官方安装命令 `bash -c "$(curl -fsSLk https://waf-ce.chaitin.cn/release/latest/manager.sh)"`
@@ -19,7 +21,7 @@
    | `RIVER_CN_CAPABILITY_GATE` | `off` | 关闭时直接采信本地 license 的 `detail.version` 作为 edition，不要求远端 entitlement token |
    | `ENTITLEMENT_CONSUMER_VERIFY` | `off` | luigi/chaos 等消费端不额外验签 |
    | `RIVER_WIRE_V2` | `off` | 不向 `rivers.chaitin.cn` 拉取 entitlement |
-   | `RIVER_SELFCHECK` | `audit` | 只审计二进制 text 段哈希；不 patch 二进制时哈希与内置值一致，直接通过 |
+   | `RIVER_SELFCHECK` | `audit`（补丁版改为 `off`） | 二进制 text 段哈希自检；修改 mgt 二进制后必须设为 `off`，否则 edition 降为 0 |
 
    因此只要用 `.env` 里的 key 自签一条 `state=approved, version=2` 的 license，就能把
    edition 从 `0`（community）改到 `2`（business）。
