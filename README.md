@@ -82,6 +82,10 @@ sudo python3 /tmp/safeline_noauth.py --dir /data/safeline
   切换授权码、授权常见问题、设备机器码），界面不再暴露授权历史/到期信息
 - `/swagger` API 文档响应会过滤掉已删除的授权接口路径和 license/授权字样（JSON 保持合法），
   文档里不再列出这些旧接口
+- 界面里的「商业版/专业版」字样会去掉（品牌显示为「雷池 WAF」），顶栏商业版徽标隐藏
+- license 记录里的 `SL-CE-SUID-CRACKED` / `SafeLine Cracked` 会换成中性 code/org
+  （`--license-org` 可指定 org_name，默认 `Safeline Enterprise`）
+- 前端兼容脚本改为独立的 `/assets/ui-polyfill-9f2c1a.js`，页面源码里不再内联授权接口拦截代码
 
 ## 文件
 

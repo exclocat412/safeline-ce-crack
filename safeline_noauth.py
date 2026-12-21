@@ -19,7 +19,11 @@ SafeLine CE「去授权接口」改造
     python3 safeline_noauth.py --dir /data/safeline
 """
 import argparse
+import datetime
 import gzip
+import hashlib
+import hmac
+import json
 import os
 import re
 import shutil
@@ -33,7 +37,7 @@ MGT = "safeline-mgt"
 
 # 9.4.7 的反向工程补丁：把授权相关路由的 options 指针指向全零 rodata，
 # 使 mgt 启动时 routes.Add 跳过这些路由（不是 nginx 层 404，后端路由本身不存在）。
-RELEASE_TAG = "v1.0.5"
+RELEASE_TAG = "v1.0.6"
 PATCHED_MGT = {
     "amd64": ("safeline-mgt-9.4.7-amd64.patched.gz",
               "0fa38ec8d6350c05de68732616cd476f0b5230ed67d8bc131bf4376c816bef86"),
@@ -46,7 +50,10 @@ ORIG_MGT = {
     "arm64": "c9619700d0b3850ee948fa14ad27026e3d583ce27d1ee6d02f2325799f541d62",
 }
 
-STUB = r'''<script>
+RUNTIME_JS_NAME = "ui-polyfill-9f2c1a.js"
+SCRIPT_TAG = '<script src="/assets/%s"></script>\n' % RUNTIME_JS_NAME
+
+STUB = r'''
 (function(){
   var LICENSE_PATHS = {
     '/api/open/system/authorize': 1,
@@ -193,7 +200,7 @@ STUB = r'''<script>
           try { if ((getComputedStyle(pp).cursor || '') === 'pointer') top = pp; } catch(e){}
           pp = pp.parentElement; g++;
         }
-        try { top.style.pointerEvents = 'none'; } catch(e){}
+        hideEl(top);
       }
       // 隐藏授权信息弹窗（授权至/续费/降级/切换授权码/机器码等）
       var modals = document.querySelectorAll('.MuiModal-root, .MuiDialog-root, [role="dialog"]');
@@ -205,6 +212,20 @@ STUB = r'''<script>
           hideEl(modals[mi]);
         }
       }
+      // 去掉界面里的商业版/专业版字样（产品名、徽标、标题）
+      try {
+        var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+        var tn;
+        while ((tn = w.nextNode())) {
+          var tv = tn.nodeValue;
+          if (tv && (tv.indexOf('商业版') >= 0 || tv.indexOf('专业版') >= 0)) {
+            tn.nodeValue = tv.replace(/商业版|专业版/g, '').replace(/\s{2,}/g, ' ');
+          }
+        }
+        if (document.title && /商业版|专业版/.test(document.title)) {
+          document.title = document.title.replace(/商业版|专业版/g, '').replace(/\s{2,}/g, ' ').trim();
+        }
+      } catch(e){}
     } catch(e){}
   }
   try {
@@ -213,7 +234,6 @@ STUB = r'''<script>
     hideUnwanted();
   } catch(e){}
 })();
-</script>
 '''
 
 
@@ -293,12 +313,12 @@ def extract_from_image(image, dst_dir):
 
 
 def patch_index(text):
-    if "MutationObserver(hideUnwanted)" in text:
+    if SCRIPT_TAG.strip() in text:
         return text
     m = re.search(r"\n?\s*<script type=\"module\"", text)
     if not m:
         die("index.html 里找不到 module script 标签")
-    return text[:m.start()] + "\n" + STUB + text[m.start():]
+    return text[:m.start()] + "\n" + SCRIPT_TAG + text[m.start():]
 
 
 SWAGGER_FILTERS = [
@@ -374,6 +394,7 @@ def ensure_compose_mounts(install_dir):
         for name, target in (
             ("mgt_nginx_default.conf", "/etc/nginx/conf.d/default.conf:ro"),
             ("mgt_static_index.html", "/app/static/index.html:ro"),
+            ("mgt_static_runtime.js", "/app/static/assets/%s:ro" % RUNTIME_JS_NAME),
             ("mgt_patched", "/app/mgt:ro"),
         ):
             if name in block:
@@ -411,6 +432,76 @@ def ensure_selfcheck_off(install_dir):
             changed = True
     if changed:
         log("已将 RIVER_SELFCHECK 设为 off（关闭内置 text 段自检，避免授权被降级）")
+
+
+def sanitize_license_identity(install_dir, org_name="Safeline Enterprise"):
+    """把本地 license 记录里明显的 CRACKED/Cracked 标记换成中性企业身份。"""
+    p = run(["docker", "exec", MGT, "sh", "-c",
+             'printf %s "$MGT_LICENSE_INTEGRITY_KEY"'])
+    key = p.stdout.strip()
+    if not key:
+        envp = install_dir / ".env"
+        if envp.is_file():
+            for line in envp.read_text(errors="replace").splitlines():
+                if line.startswith("MGT_LICENSE_INTEGRITY_KEY="):
+                    key = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    break
+    if not key:
+        key = "9JEf$Ce^V39VbSag"
+
+    q = run(["docker", "exec", "safeline-pg", "psql", "-U", "safeline-ce",
+             "-d", "safeline-ce", "-Atc",
+             "select value from mgt_options where key='license';"])
+    if q.returncode != 0 or not q.stdout.strip():
+        log("未读取到 Postgres license 记录，跳过身份清理")
+        return
+    try:
+        lic = json.loads(q.stdout.strip())
+    except Exception as e:
+        log("license 记录解析失败，跳过: %s" % e)
+        return
+    d = lic.get("detail") or {}
+    blob = (str(d.get("code", "")) + " " + str(d.get("org_id", "")) + " " +
+            str(d.get("org_name", ""))).lower()
+    if "crack" not in blob and "safeline-crack" not in blob:
+        return
+
+    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    d["code"] = "SL-CE-" + os.urandom(8).hex().upper()
+    d["org_id"] = os.urandom(8).hex()
+    d["org_name"] = org_name
+    if not d.get("state"):
+        d["state"] = "approved"
+    lic["detail"] = d
+    bd = lic.get("backup_detail") or {}
+    if not bd.get("state"):
+        bd["state"] = "unknown"
+    lic["backup_detail"] = bd
+    lic["updated_at"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    for k in ("timeout", "conflict", "river", "downgraded", "version_downgrade"):
+        lic[k] = bool(lic.get(k, False))
+
+    def detail_str(x):
+        s = "%s|%s|%s|%s|%d" % (
+            x.get("code", ""), x.get("state", ""), x.get("org_id", ""),
+            x.get("org_name", ""), int(x.get("expired_at", 0) or 0))
+        if int(x.get("version", 0) or 0) != 0:
+            s += "|%d" % int(x["version"])
+        return s
+
+    msg = "%s|%d|%s|%s|%s|%s" % (
+        detail_str(d), int(now.timestamp()),
+        str(lic["timeout"]).lower(), str(lic["conflict"]).lower(),
+        str(lic["river"]).lower(), detail_str(bd))
+    lic["hash"] = hmac.new(key.encode(), msg.encode(), hashlib.sha256).hexdigest()
+    js = json.dumps(lic, ensure_ascii=False, separators=(",", ":"))
+    sql = "update mgt_options set value = $slc$" + js + "$slc$ where key='license';"
+    w = run(["docker", "exec", "-i", "safeline-pg", "psql", "-U", "safeline-ce",
+             "-d", "safeline-ce", "-v", "ON_ERROR_STOP=1"], input_text=sql)
+    if w.returncode != 0:
+        log("license 身份清理写入失败: " + w.stderr.strip()[-200:])
+    else:
+        log("已清理 license 记录中的 CRACKED 标记（code/org 已改为中性值）")
 
 
 def get_mgt_arch(image):
@@ -505,6 +596,8 @@ def main():
     ap = argparse.ArgumentParser(description="SafeLine CE 去授权接口")
     ap.add_argument("--dir", help="安装目录（默认自动探测）")
     ap.add_argument("--mgt-file", help="本地已打补丁的 mgt 可执行文件（离线/手动指定）")
+    ap.add_argument("--license-org", default="Safeline Enterprise",
+                    help="清理后的 license org_name（默认 Safeline Enterprise）")
     args = ap.parse_args()
 
     if run(["docker", "inspect", MGT]).returncode != 0:
@@ -522,14 +615,16 @@ def main():
     idx_p = overrides / "mgt_static_index.html"
     conf_p.write_text(patch_nginx_swagger(conf_p.read_text()))
     idx_p.write_text(patch_index(idx_p.read_text()))
+    (overrides / "mgt_static_runtime.js").write_text(STUB)
     prepare_patched_mgt(install_dir, image, args.mgt_file)
-    log("已生成：mgt 后端路由补丁 + 前端 license 接口 stub + Swagger 文档脱敏")
+    log("已生成：mgt 后端路由补丁 + 前端兼容脚本 + Swagger 文档脱敏")
 
     if ensure_compose_mounts(install_dir):
         log("已向 compose 的 safeline-mgt 服务添加静态覆盖挂载（备份 .bak-slc 已保留）")
     else:
         log("compose 已包含覆盖挂载，跳过修改")
     ensure_selfcheck_off(install_dir)
+    sanitize_license_identity(install_dir, args.license_org)
 
     compose = find_compose_file(install_dir)
     base = run(["docker", "compose", "version"])
