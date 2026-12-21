@@ -38,7 +38,7 @@ MGT = "safeline-mgt"
 
 # 9.4.7 的反向工程补丁：把授权相关路由的 options 指针指向全零 rodata，
 # 使 mgt 启动时 routes.Add 跳过这些路由（不是 nginx 层 404，后端路由本身不存在）。
-RELEASE_TAG = "v1.0.9"
+RELEASE_TAG = "v1.0.10"
 PATCHED_MGT = {
     "amd64": ("safeline-mgt-9.4.7-amd64.patched.gz",
               "39befe85ca3ee4f790448a4eafb75a563902c0a821dce8a7bb5d4c5076778b96"),
@@ -127,7 +127,7 @@ STUB = r'''
         });
       }
       var fp = getPath(url);
-      if (/user|account|password|pwd/i.test(fp)) {
+      if (/user|account|password|pwd|ja4/i.test(fp)) {
         return origFetch(input, init).then(function(r){
           var ct = '';
           try { ct = r.headers.get('content-type') || ''; } catch(e){}
@@ -139,7 +139,8 @@ STUB = r'''
               'password need symbol': '密码必须包含符号',
               'password need upper case letter': '密码必须包含大写字母',
               'password need lower case letter': '密码必须包含小写字母',
-              "password cound't be empty": '密码不能为空'
+              "password cound't be empty": '密码不能为空',
+              'fetch ja4 library failed': '获取加强 JA4 指纹库失败，请检查服务器网络或稍后重试'
             };
             var out = txt, changed = false;
             for (var k in map) {
@@ -486,6 +487,20 @@ def ensure_selfcheck_off(install_dir):
         log("已将 RIVER_SELFCHECK 设为 off（关闭内置 text 段自检，避免授权被降级）")
 
 
+def allow_ja4_library(install_dir):
+    """放行 challenge.rivers.chaitin.cn（加强 JA4 指纹库下载）；授权服务域名仍保持屏蔽。"""
+    compose = find_compose_file(install_dir)
+    if not compose:
+        return
+    path = install_dir / compose
+    text = path.read_text(errors="replace")
+    lines = text.splitlines()
+    kept = [l for l in lines if "challenge.rivers.chaitin.cn:127.0.0.1" not in l]
+    if len(kept) != len(lines):
+        path.write_text("\n".join(kept) + "\n")
+        log("已放行 challenge.rivers.chaitin.cn（用于下载加强 JA4 指纹库）")
+
+
 def sanitize_license_identity(install_dir, org_name="Safeline Enterprise"):
     """把本地 license 记录里明显的 CRACKED/Cracked 标记换成中性企业身份。"""
     p = run(["docker", "exec", MGT, "sh", "-c",
@@ -676,6 +691,7 @@ def main():
     else:
         log("compose 已包含覆盖挂载，跳过修改")
     ensure_selfcheck_off(install_dir)
+    allow_ja4_library(install_dir)
     sanitize_license_identity(install_dir, args.license_org)
 
     compose = find_compose_file(install_dir)
