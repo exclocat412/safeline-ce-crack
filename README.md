@@ -86,6 +86,7 @@ sudo python3 /tmp/safeline_noauth.py --dir /data/safeline
 - license 记录里的 `SL-CE-SUID-CRACKED` / `SafeLine Cracked` 会换成中性 code/org
   （`--license-org` 可指定 org_name，默认 `Safeline Enterprise`）
 - 前端兼容脚本改为独立的 `/assets/ui-polyfill-9f2c1a.js`，页面源码里不再内联授权接口拦截代码
+- 修改管理员密码时后端返回的英文密码策略错误（`password length too short`、`password need digit` 等）会在前端显示为中文提示
 
 ## 文件
 

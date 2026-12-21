@@ -37,7 +37,7 @@ MGT = "safeline-mgt"
 
 # 9.4.7 的反向工程补丁：把授权相关路由的 options 指针指向全零 rodata，
 # 使 mgt 启动时 routes.Add 跳过这些路由（不是 nginx 层 404，后端路由本身不存在）。
-RELEASE_TAG = "v1.0.7"
+RELEASE_TAG = "v1.0.8"
 PATCHED_MGT = {
     "amd64": ("safeline-mgt-9.4.7-amd64.patched.gz",
               "0fa38ec8d6350c05de68732616cd476f0b5230ed67d8bc131bf4376c816bef86"),
@@ -117,6 +117,34 @@ STUB = r'''
             } catch(e) {
               return new Response(txt, {status:r.status, headers:{'Content-Type':'application/json'}});
             }
+          });
+        });
+      }
+      var fp = getPath(url);
+      if (/user|account|password|pwd/i.test(fp)) {
+        return origFetch(input, init).then(function(r){
+          var ct = '';
+          try { ct = r.headers.get('content-type') || ''; } catch(e){}
+          if (ct.indexOf('json') < 0) return r;
+          return r.clone().text().then(function(txt){
+            var map = {
+              'password length too short': '密码长度太短，请按安全策略增加密码长度',
+              'password need digit': '密码必须包含数字',
+              'password need symbol': '密码必须包含符号',
+              'password need upper case letter': '密码必须包含大写字母',
+              'password need lower case letter': '密码必须包含小写字母',
+              "password cound't be empty": '密码不能为空'
+            };
+            var out = txt, changed = false;
+            for (var k in map) {
+              if (out.indexOf(k) >= 0) {
+                out = out.split(k).join(map[k]);
+                changed = true;
+              }
+            }
+            if (!changed) return r;
+            return new Response(out, {status:r.status, statusText:r.statusText,
+              headers:{'Content-Type': ct || 'application/json'}});
           });
         });
       }
