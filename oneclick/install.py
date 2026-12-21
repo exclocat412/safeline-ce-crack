@@ -759,7 +759,10 @@ def main():
     if args.uninstall:
         compose = install_dir / "docker-compose.yaml"
         if compose.is_file():
-            run(compose_cmd + ["-f", str(compose), "down"], timeout=300)
+            down = compose_cmd + ["-f", str(compose), "down"]
+            if args.yes:
+                down += ["-v", "--remove-orphans"]
+            run(down, timeout=300)
         if args.yes:
             shutil.rmtree(install_dir, ignore_errors=True)
             log("已卸载并删除 %s" % install_dir)
