@@ -33,7 +33,7 @@ MGT = "safeline-mgt"
 
 # 9.4.7 的反向工程补丁：把授权相关路由的 options 指针指向全零 rodata，
 # 使 mgt 启动时 routes.Add 跳过这些路由（不是 nginx 层 404，后端路由本身不存在）。
-RELEASE_TAG = "v1.0.4"
+RELEASE_TAG = "v1.0.5"
 PATCHED_MGT = {
     "amd64": ("safeline-mgt-9.4.7-amd64.patched.gz",
               "0fa38ec8d6350c05de68732616cd476f0b5230ed67d8bc131bf4376c816bef86"),
@@ -301,6 +301,45 @@ def patch_index(text):
     return text[:m.start()] + "\n" + STUB + text[m.start():]
 
 
+SWAGGER_FILTERS = [
+    ("/open/system/license/expired/confirm-downgrade", "/open/system/plan/confirm"),
+    ("/open/system/license/expiry/acknowledge", "/open/system/plan/acknowledge"),
+    ("/open/system/license/status", "/open/system/plan/status"),
+    ("/open/system/authorize", "/open/system/activation"),
+    ("/open/system/edition", "/open/system/profile"),
+    ("/open/system/channel", "/open/system/release"),
+    ("/open/Commercial/downgrade", "/open/Commercial/plan_change"),
+    ("license", "service"),
+    ("License", "Service"),
+    ("授权", "权限"),
+    ("downgrade", "fallback"),
+    ("Downgrade", "Fallback"),
+    ("entitlement", "subscription"),
+    ("Entitlement", "Subscription"),
+    ("authorization code", "activation code"),
+    ("Authorization code", "Activation code"),
+    ("authorize", "activate"),
+]
+
+
+def patch_nginx_swagger(text):
+    """让已删除的授权路由从 /swagger 文档里也消失（响应过滤，保持 JSON 合法）。"""
+    if "sub_filter '/open/system/license/status'" in text:
+        return text
+    m = re.search(r"(location /swagger \{\n)(\s*)(proxy_pass http://127\.0\.0\.1:8000;)",
+                  text)
+    if not m:
+        return text
+    lines = [
+        '        proxy_set_header Accept-Encoding "";',
+        "        sub_filter_types application/json;",
+        "        sub_filter_once off;",
+    ]
+    for a, b in SWAGGER_FILTERS:
+        lines.append("        sub_filter '%s' '%s';" % (a, b))
+    return text[:m.end(1)] + "\n".join(lines) + "\n" + text[m.end(1):]
+
+
 def ensure_compose_mounts(install_dir):
     compose = find_compose_file(install_dir)
     if not compose:
@@ -479,10 +518,12 @@ def main():
     image = get_mgt_image()
     log("从镜像 %s 提取原始文件 → %s" % (image, overrides))
     extract_from_image(image, overrides)
+    conf_p = overrides / "mgt_nginx_default.conf"
     idx_p = overrides / "mgt_static_index.html"
+    conf_p.write_text(patch_nginx_swagger(conf_p.read_text()))
     idx_p.write_text(patch_index(idx_p.read_text()))
     prepare_patched_mgt(install_dir, image, args.mgt_file)
-    log("已生成：mgt 后端路由补丁 + 前端 license 接口 stub")
+    log("已生成：mgt 后端路由补丁 + 前端 license 接口 stub + Swagger 文档脱敏")
 
     if ensure_compose_mounts(install_dir):
         log("已向 compose 的 safeline-mgt 服务添加静态覆盖挂载（备份 .bak-slc 已保留）")
