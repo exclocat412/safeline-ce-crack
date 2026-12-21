@@ -87,6 +87,7 @@ sudo python3 /tmp/safeline_noauth.py --dir /data/safeline
   （`--license-org` 可指定 org_name，默认 `Safeline Enterprise`）
 - 前端兼容脚本改为独立的 `/assets/ui-polyfill-9f2c1a.js`，页面源码里不再内联授权接口拦截代码
 - 修改管理员密码时后端返回的英文密码策略错误（`password length too short`、`password need digit` 等）会在前端显示为中文提示
+- 删除「在线客服设置」卡片和「雷池在线客服」悬浮入口/弹窗，`/api/open/system/customer_service` 后端路由也一并删除
 
 ## 文件
 

@@ -10,6 +10,7 @@ SafeLine CE「去授权接口」改造
       /api/open/system/license/*
       /api/open/test/ack-river-warning
       /api/open/Commercial/downgrade
+      /api/open/system/customer_service
   * 前端 index.html 注入页内 stub：这些接口不再发出任何 HTTP 请求，
     授权状态固定为 enterprise(2)，并且隐藏「N 天后到期」徽标。
   * 面板其余功能正常；mgt 内部 /inner/license 仍保留（luigi/chaos 内部服务使用，不对外暴露）。
@@ -37,12 +38,12 @@ MGT = "safeline-mgt"
 
 # 9.4.7 的反向工程补丁：把授权相关路由的 options 指针指向全零 rodata，
 # 使 mgt 启动时 routes.Add 跳过这些路由（不是 nginx 层 404，后端路由本身不存在）。
-RELEASE_TAG = "v1.0.8"
+RELEASE_TAG = "v1.0.9"
 PATCHED_MGT = {
     "amd64": ("safeline-mgt-9.4.7-amd64.patched.gz",
-              "0fa38ec8d6350c05de68732616cd476f0b5230ed67d8bc131bf4376c816bef86"),
+              "39befe85ca3ee4f790448a4eafb75a563902c0a821dce8a7bb5d4c5076778b96"),
     "arm64": ("safeline-mgt-9.4.7-arm64.patched.gz",
-              "edcb73b6f94f3eac83dd41cf89de86339388a86c05357b429898275e8974c28e"),
+              "e7f7fc2f2b51b72a6002ebaf35b5b02b7a87a74e6bce9355b00501637ee145cb"),
 }
 # 官方 9.4.7 镜像里原始 UPX 打包 mgt 的 sha256，用于确认镜像与补丁匹配
 ORIG_MGT = {
@@ -87,6 +88,11 @@ STUB = r'''
     }
     if (path === '/api/open/Commercial/downgrade') {
       return {data:{status:false, required:false}, err:null, msg:''};
+    }
+    if (path === '/api/open/system/customer_service') {
+      return method === 'GET'
+        ? {data:{type:3, pages:[]}, err:null, msg:''}
+        : {data:{}, err:null, msg:''};
     }
     if (LICENSE_PATHS[path]) return {data:{}, err:null, msg:''};
     return null;
@@ -172,11 +178,26 @@ STUB = r'''
   function cleanText(el){ return (el && el.textContent || '').replace(/\s+/g, ' ').trim(); }
   function hideUnwanted(){
     try {
+      // 彻底移除在线客服插件（脚本、样式、悬浮按钮、弹窗、iframe）
+      var kills = document.querySelectorAll('script[src*="widget-bot"], link[href*="widget-bot"], body > .widget-bot-button, body > .widget-bot-modal, iframe[src*="help.waf-ce.chaitin.cn"]');
+      for (var ki = 0; ki < kills.length; ki++) {
+        try { kills[ki].remove(); } catch(e){}
+      }
       var nodes = document.querySelectorAll('h1,h2,h3,h4,p,span,div,li,a,button');
       for (var i = 0; i < nodes.length; i++) {
         var el = nodes[i], t = cleanText(el);
         if (!t) continue;
         if (/^\s*\d+\s*天后到期\s*$/.test(t)) { hideEl(el); continue; }
+        if (t === '在线客服设置') {
+          hideEl(el.closest('.MuiPaper-root') || el.parentElement || el);
+          continue;
+        }
+        if (t === '雷池在线客服') {
+          var wb = el.closest('.widget-bot-button,.widget-bot-modal');
+          hideEl(wb || el);
+          if (wb && wb.remove) wb.remove();
+          continue;
+        }
         if (t === '技术交流群') {
           var btn = el.closest('button,a,[role="button"]');
           hideEl(btn || el);
@@ -356,7 +377,10 @@ SWAGGER_FILTERS = [
     ("/open/system/authorize", "/open/system/activation"),
     ("/open/system/edition", "/open/system/profile"),
     ("/open/system/channel", "/open/system/release"),
+    ("/open/system/customer_service", "/open/system/contact_config"),
     ("/open/Commercial/downgrade", "/open/Commercial/plan_change"),
+    ("customer_service", "contact_config"),
+    ("customer service", "contact config"),
     ("license", "service"),
     ("License", "Service"),
     ("授权", "权限"),
@@ -673,14 +697,15 @@ def main():
     tok = run(["docker", "exec", MGT, "sh", "-c", "cat /proc/1/environ >/dev/null 2>&1; true"])
     for ep in ("/api/open/system/edition", "/api/open/system/authorize",
                "/api/open/system/license/status", "/api/open/Commercial/downgrade",
-               "/api/open/test/ack-river-warning", "/api/open/system/channel"):
+               "/api/open/test/ack-river-warning", "/api/open/system/channel",
+               "/api/open/system/customer_service"):
         q = run(["docker", "exec", MGT, "sh", "-c",
                  "curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:1443" + ep])
         log("%-42s → HTTP %s" % (ep, q.stdout.strip() or "?"))
     q = run(["docker", "exec", MGT, "sh", "-c",
              "curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:1443/api/open/system"])
     log("%-42s → HTTP %s（正常 API 仍需可用）" % ("/api/open/system", q.stdout.strip() or "?"))
-    log("完成：授权接口已从对外 API 面移除，前端不再请求这些接口。")
+    log("完成：授权接口与在线客服接口已从对外 API 面移除，前端不再请求这些接口。")
 
 
 if __name__ == "__main__":
