@@ -88,7 +88,7 @@ sudo python3 /tmp/safeline_noauth.py --dir /data/safeline
 - 前端兼容脚本改为独立的 `/assets/ui-polyfill-9f2c1a.js`，页面源码里不再内联授权接口拦截代码
 - 修改管理员密码时后端返回的英文密码策略错误（`password length too short`、`password need digit` 等）会在前端显示为中文提示
 - 删除「在线客服设置」卡片和「雷池在线客服」悬浮入口/弹窗，`/api/open/system/customer_service` 后端路由也一并删除
-- 解除对 `challenge.rivers.chaitin.cn` 的 hosts 屏蔽，用于下载加强 JA4 指纹情报（JA4 库升级不再报 `fetch ja4 library failed`）；授权服务域名继续保持屏蔽
+- 加强 JA4 指纹库改为本地快照：mgt 的 JA4 下载地址被改到容器内 nginx 的本地文件，`challenge.rivers.chaitin.cn` 重新屏蔽，升级加强情报不再访问外网、也不再报 `fetch ja4 library failed`
 
 ## 文件
 

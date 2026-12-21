@@ -20,6 +20,7 @@ SafeLine CE「去授权接口」改造
     python3 safeline_noauth.py --dir /data/safeline
 """
 import argparse
+import base64
 import datetime
 import gzip
 import hashlib
@@ -38,12 +39,12 @@ MGT = "safeline-mgt"
 
 # 9.4.7 的反向工程补丁：把授权相关路由的 options 指针指向全零 rodata，
 # 使 mgt 启动时 routes.Add 跳过这些路由（不是 nginx 层 404，后端路由本身不存在）。
-RELEASE_TAG = "v1.0.10"
+RELEASE_TAG = "v1.0.11"
 PATCHED_MGT = {
     "amd64": ("safeline-mgt-9.4.7-amd64.patched.gz",
-              "39befe85ca3ee4f790448a4eafb75a563902c0a821dce8a7bb5d4c5076778b96"),
+              "745e7fc2351dcaa928294b2bae502b8147aba9653e9b419a355be26c6b66bb83"),
     "arm64": ("safeline-mgt-9.4.7-arm64.patched.gz",
-              "e7f7fc2f2b51b72a6002ebaf35b5b02b7a87a74e6bce9355b00501637ee145cb"),
+              "44da2caa12d2808e94f225aa3d2109a30b065feb9e30a2998264b9eb840b45e9"),
 }
 # 官方 9.4.7 镜像里原始 UPX 打包 mgt 的 sha256，用于确认镜像与补丁匹配
 ORIG_MGT = {
@@ -53,6 +54,10 @@ ORIG_MGT = {
 
 RUNTIME_JS_NAME = "ui-polyfill-9f2c1a.js"
 SCRIPT_TAG = '<script src="/assets/%s"></script>\n' % RUNTIME_JS_NAME
+
+# 本地 JA4 加强指纹库快照（154 条，来自 challenge.rivers.chaitin.cn/api/ja4_library）
+JA4_LIBRARY_GZ_B64 = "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"
+JA4_LOCAL_PATH = "/inner/license/api/ja4_library"
 
 STUB = r'''
 (function(){
@@ -413,6 +418,26 @@ def patch_nginx_swagger(text):
     return text[:m.end(1)] + "\n".join(lines) + "\n" + text[m.end(1):]
 
 
+def patch_nginx_ja4(text):
+    """在内部 80 端口提供本地 JA4 指纹库，避免任何外网请求。"""
+    if ("location = " + JA4_LOCAL_PATH) in text:
+        return text
+    m = re.search(r"(server \{\n\s*listen 80;\n)", text)
+    if not m:
+        return text
+    block = (
+        "    location = %s {\n"
+        "        allow 127.0.0.0/8;\n"
+        "        allow ::1/128;\n"
+        "        deny all;\n"
+        "        alias /app/static/ja4_library;\n"
+        "        default_type text/plain;\n"
+        "        add_header Cache-Control \"no-store\";\n"
+        "    }\n" % JA4_LOCAL_PATH
+    )
+    return text[:m.end()] + block + text[m.end():]
+
+
 def ensure_compose_mounts(install_dir):
     compose = find_compose_file(install_dir)
     if not compose:
@@ -448,6 +473,7 @@ def ensure_compose_mounts(install_dir):
             ("mgt_nginx_default.conf", "/etc/nginx/conf.d/default.conf:ro"),
             ("mgt_static_index.html", "/app/static/index.html:ro"),
             ("mgt_static_runtime.js", "/app/static/assets/%s:ro" % RUNTIME_JS_NAME),
+            ("ja4_library", "/app/static/ja4_library:ro"),
             ("mgt_patched", "/app/mgt:ro"),
         ):
             if name in block:
@@ -487,18 +513,39 @@ def ensure_selfcheck_off(install_dir):
         log("已将 RIVER_SELFCHECK 设为 off（关闭内置 text 段自检，避免授权被降级）")
 
 
-def allow_ja4_library(install_dir):
-    """放行 challenge.rivers.chaitin.cn（加强 JA4 指纹库下载）；授权服务域名仍保持屏蔽。"""
+def ensure_challenge_blocked(install_dir):
+    """恢复屏蔽 challenge.rivers.chaitin.cn；JA4 改由本地 nginx 文件提供。"""
     compose = find_compose_file(install_dir)
     if not compose:
         return
     path = install_dir / compose
     text = path.read_text(errors="replace")
     lines = text.splitlines()
-    kept = [l for l in lines if "challenge.rivers.chaitin.cn:127.0.0.1" not in l]
-    if len(kept) != len(lines):
-        path.write_text("\n".join(kept) + "\n")
-        log("已放行 challenge.rivers.chaitin.cn（用于下载加强 JA4 指纹库）")
+    out = []
+    changed = False
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        if re.match(r"^\s*extra_hosts:\s*$", line):
+            indent = len(line) - len(line.lstrip())
+            j = i + 1
+            has = False
+            while j < len(lines):
+                l = lines[j]
+                if l.strip() and (len(l) - len(l.lstrip()) <= indent):
+                    break
+                if "challenge.rivers.chaitin.cn" in l:
+                    has = True
+                j += 1
+            if not has:
+                out.append(" " * (indent + 2) +
+                           '- "challenge.rivers.chaitin.cn:127.0.0.1"')
+                changed = True
+        i += 1
+    if changed:
+        path.write_text("\n".join(out) + "\n")
+        log("已恢复屏蔽 challenge.rivers.chaitin.cn（JA4 改走本地文件）")
 
 
 def sanitize_license_identity(install_dir, org_name="Safeline Enterprise"):
@@ -680,18 +727,20 @@ def main():
     extract_from_image(image, overrides)
     conf_p = overrides / "mgt_nginx_default.conf"
     idx_p = overrides / "mgt_static_index.html"
-    conf_p.write_text(patch_nginx_swagger(conf_p.read_text()))
+    conf_p.write_text(patch_nginx_ja4(patch_nginx_swagger(conf_p.read_text())))
     idx_p.write_text(patch_index(idx_p.read_text()))
     (overrides / "mgt_static_runtime.js").write_text(STUB)
+    (overrides / "ja4_library").write_bytes(
+        gzip.decompress(base64.b64decode(JA4_LIBRARY_GZ_B64)))
     prepare_patched_mgt(install_dir, image, args.mgt_file)
-    log("已生成：mgt 后端路由补丁 + 前端兼容脚本 + Swagger 文档脱敏")
+    log("已生成：mgt 后端路由补丁 + 前端兼容脚本 + Swagger 脱敏 + 本地 JA4 库")
 
     if ensure_compose_mounts(install_dir):
         log("已向 compose 的 safeline-mgt 服务添加静态覆盖挂载（备份 .bak-slc 已保留）")
     else:
         log("compose 已包含覆盖挂载，跳过修改")
     ensure_selfcheck_off(install_dir)
-    allow_ja4_library(install_dir)
+    ensure_challenge_blocked(install_dir)
     sanitize_license_identity(install_dir, args.license_org)
 
     compose = find_compose_file(install_dir)

@@ -47,7 +47,7 @@ BACKUP_NAME = ".safeline-crack-backup.json"
 OFFICIAL_HOSTS = [
     "waf-ce.chaitin.cn", "waf.chaitin.com", "wdocs.waf.chaitin.com",
     "rivers.chaitin.cn", "rivers-telemetry.chaitin.cn",
-    "namechallenge.rivers.chaitin.cn",
+    "challenge.rivers.chaitin.cn", "namechallenge.rivers.chaitin.cn",
     "safeline-square-0.rivers.chaitin.cn", "tserver.rivers.chaitin.cn",
     "safeline-cloud.chaitin.com", "injectionwaf.chaitin.com", "demo.waf.chaitin.com",
     "help.waf-ce.chaitin.cn", "web2gpt.chaitin.cn", "chuangx.chaitin.cn",
