@@ -5,6 +5,7 @@
 - 用本机 `.env` 里的 `MGT_LICENSE_INTEGRITY_KEY` 自签商业版 license（HMAC-SHA256），不改二进制
 - 断开官方 River 的 `ValidateCode`，屏蔽官方域名，关闭云威胁情报，运行期完全离线
 - 把对外 `/api` 的授权接口全部移除（404），前端用页面内 stub 固定为商业版
+- 隐藏界面里的官方链接、Beta 版本体验计划、版本通道、更新提示；屏蔽更新通道接口
 - 单文件一键安装，效果类似官方 `manager.sh`
 
 > 仅供学习研究，请遵守软件许可协议。
@@ -56,6 +57,19 @@ bash safeline-oneclick.sh --dir ~/safeline --port 9443 --demo
 python3 safeline_crack.py --dir /data/safeline --edition 2 --offline
 python3 safeline_noauth.py --dir /data/safeline
 ```
+
+### 已有安装更新界面精简（去掉 Beta/更新/官方链接）
+
+不重装、不动数据和管理员密码，只重做前端覆盖并重建 mgt：
+
+```bash
+curl -fsSLk -o /tmp/safeline_noauth.py https://raw.githubusercontent.com/exclocat412/safeline-ce-crack/main/safeline_noauth.py
+sudo python3 /tmp/safeline_noauth.py --dir /data/safeline
+```
+
+完成后浏览器强制刷新（Ctrl+F5）。会隐藏：右上角「技术交流群」、Beta 版本体验计划卡片、
+侧边栏 Version/雷池官网/采购咨询/帮助文档、系统信息里的「版本通道」；
+`/api/open/system/channel` 返回 404，`/api/open/system` 的更新字段被前端清零。
 
 ## 文件
 

@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -33,6 +34,7 @@ NGINX_BLOCK = """
     location = /api/open/Commercial/downgrade { return 404; }
     location = /api/open/test/ack-river-warning { return 404; }
     location ~ ^/api/open/system/(authorize|edition|license)(/|$) { return 404; }
+    location = /api/open/system/channel { return 404; }
 """
 
 STUB = r'''<script>
@@ -82,6 +84,27 @@ STUB = r'''<script>
       var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
       var b = resp(getPath(url), method);
       if (b) return Promise.resolve(new Response(JSON.stringify(b), {status:200, headers:{'Content-Type':'application/json'}}));
+      if (origFetch && getPath(url) === '/api/open/system' && method === 'GET') {
+        return origFetch(input, init).then(function(r){
+          return r.text().then(function(txt){
+            try {
+              var j = JSON.parse(txt);
+              if (j && j.data) {
+                j.data.outdated = false;
+                j.data.update_type = 'none';
+                j.data.beta_available = false;
+                j.data.beta_version = '';
+                j.data.beta_notes_url = '';
+                j.data.beta_published_at = '';
+                if (j.data.version) j.data.latest_version = j.data.version;
+              }
+              return new Response(JSON.stringify(j), {status:r.status, headers:{'Content-Type':'application/json'}});
+            } catch(e) {
+              return new Response(txt, {status:r.status, headers:{'Content-Type':'application/json'}});
+            }
+          });
+        });
+      }
       return origFetch(input, init);
     };
   }
@@ -102,21 +125,62 @@ STUB = r'''<script>
     }
     return XS.apply(this, arguments);
   };
-  function hideExpiry(){
+  function hideEl(el){ if (el) el.style.setProperty('display', 'none', 'important'); }
+  function cleanText(el){ return (el && el.textContent || '').replace(/\s+/g, ' ').trim(); }
+  function hideUnwanted(){
     try {
-      var nodes = document.querySelectorAll('div,span,p,li');
+      var nodes = document.querySelectorAll('h1,h2,h3,h4,p,span,div,li,a,button');
       for (var i = 0; i < nodes.length; i++) {
-        var el = nodes[i];
-        if (el.children.length <= 2 && /^\s*\d+\s*天后到期\s*$/.test(el.textContent || '')) {
-          el.style.display = 'none';
+        var el = nodes[i], t = cleanText(el);
+        if (!t) continue;
+        if (/^\s*\d+\s*天后到期\s*$/.test(t)) { hideEl(el); continue; }
+        if (t === '技术交流群') {
+          var btn = el.closest('button,a,[role="button"]');
+          hideEl(btn || el);
+          continue;
         }
+        if (t === 'Beta 版本体验计划') {
+          hideEl(el.closest('.MuiPaper-root') || el.parentElement || el);
+          continue;
+        }
+        if (t === '版本更新说明') {
+          var link = el.closest('button,a');
+          if (link) hideEl(link);
+          continue;
+        }
+        if ((el.tagName === 'A' || el.tagName === 'BUTTON') &&
+            (t === '雷池官网' || t === '采购咨询' || t === '帮助文档')) {
+          hideEl(el);
+          continue;
+        }
+        if (t === '版本通道' && el.children.length === 0) {
+          hideEl(el.parentElement && el.parentElement.parentElement ? el.parentElement : el);
+          continue;
+        }
+        if (/^Version\s+\d/.test(t) && el.children.length === 0) {
+          var p = el, climbed = 0;
+          while (p && climbed < 5) {
+            var pt = cleanText(p);
+            if (pt.indexOf('雷池官网') >= 0 || pt.indexOf('采购咨询') >= 0 || pt.indexOf('帮助文档') >= 0) {
+              hideEl(p);
+              break;
+            }
+            p = p.parentElement;
+            climbed++;
+          }
+          hideEl(el);
+        }
+      }
+      var heads = document.querySelectorAll('header button, header a');
+      for (var j = 0; j < heads.length; j++) {
+        if (cleanText(heads[j]).indexOf('技术交流群') >= 0) hideEl(heads[j]);
       }
     } catch(e){}
   }
   try {
-    new MutationObserver(hideExpiry).observe(document.documentElement, {childList:true, subtree:true, characterData:true});
-    document.addEventListener('DOMContentLoaded', hideExpiry);
-    hideExpiry();
+    new MutationObserver(hideUnwanted).observe(document.documentElement, {childList:true, subtree:true, characterData:true});
+    document.addEventListener('DOMContentLoaded', hideUnwanted);
+    hideUnwanted();
   } catch(e){}
 })();
 </script>
@@ -168,20 +232,34 @@ def get_mgt_image():
     return p.stdout.strip()
 
 
+def get_mgt_service():
+    p = run(["docker", "inspect", "--format",
+             '{{index .Config.Labels "com.docker.compose.service"}}', MGT])
+    s = p.stdout.strip()
+    return s if s and s != "<no value>" else "mgt"
+
+
 def extract_from_image(image, dst_dir):
     """从原始镜像里取 default.conf 与 index.html，避免重复改造已挂载的文件。"""
     p = run(["docker", "create", image])
     if p.returncode != 0:
         die("docker create 失败: " + p.stderr.strip())
     cid = p.stdout.strip()
+    tmp_dir = Path(tempfile.mkdtemp(prefix="slc-noauth-"))
     try:
         for src, name in (("/etc/nginx/conf.d/default.conf", "mgt_nginx_default.conf"),
                           ("/app/static/index.html", "mgt_static_index.html")):
-            q = run(["docker", "cp", cid + ":" + src, str(dst_dir / name)])
+            tmp_file = tmp_dir / name
+            q = run(["docker", "cp", cid + ":" + src, str(tmp_file)])
             if q.returncode != 0:
                 die("docker cp %s 失败: %s" % (src, q.stderr.strip()))
+            # 原地覆盖，保留 inode，避免 macOS Docker Desktop 文件 bind-mount 失效
+            data = tmp_file.read_bytes()
+            with open(dst_dir / name, "wb") as f:
+                f.write(data)
     finally:
         run(["docker", "rm", "-f", cid])
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def patch_nginx(text):
@@ -281,11 +359,18 @@ def main():
     compose = find_compose_file(install_dir)
     base = run(["docker", "compose", "version"])
     cmd = ["docker", "compose"] if base.returncode == 0 else ["docker-compose"]
-    p = run(cmd + ["-f", str((install_dir / compose).resolve()), "up", "-d"], timeout=300)
+    # 强制重建 mgt：让新的 nginx 规则生效，并重新挂载更新后的覆盖文件
+    p = run(cmd + ["-f", str((install_dir / compose).resolve()), "up", "-d",
+                   "--force-recreate", "--no-deps", get_mgt_service()], timeout=300)
     if p.returncode != 0:
         die("重建 mgt 失败: " + p.stderr[-800:])
     log("已重建 safeline-mgt，等待启动…")
-    time.sleep(10)
+    for _ in range(30):
+        q = run(["docker", "exec", MGT, "sh", "-c",
+                 "curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:1443/api/open/health"])
+        if q.stdout.strip() == "200":
+            break
+        time.sleep(2)
 
     tok = run(["docker", "exec", MGT, "sh", "-c", "cat /proc/1/environ >/dev/null 2>&1; true"])
     for ep in ("/api/open/system/edition", "/api/open/system/authorize",
