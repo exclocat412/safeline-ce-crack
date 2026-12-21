@@ -33,7 +33,7 @@ MGT = "safeline-mgt"
 
 # 9.4.7 的反向工程补丁：把授权相关路由的 options 指针指向全零 rodata，
 # 使 mgt 启动时 routes.Add 跳过这些路由（不是 nginx 层 404，后端路由本身不存在）。
-RELEASE_TAG = "v1.0.3"
+RELEASE_TAG = "v1.0.4"
 PATCHED_MGT = {
     "amd64": ("safeline-mgt-9.4.7-amd64.patched.gz",
               "0fa38ec8d6350c05de68732616cd476f0b5230ed67d8bc131bf4376c816bef86"),
@@ -47,7 +47,6 @@ ORIG_MGT = {
 }
 
 STUB = r'''<script>
-/* slc license-less stub: intercept license APIs in-page (no network calls) */
 (function(){
   var LICENSE_PATHS = {
     '/api/open/system/authorize': 1,
@@ -184,6 +183,28 @@ STUB = r'''<script>
       for (var j = 0; j < heads.length; j++) {
         if (cleanText(heads[j]).indexOf('技术交流群') >= 0) hideEl(heads[j]);
       }
+      // 顶栏版本徽标只保留显示，不再响应点击（避免打开授权信息弹窗）
+      var bizImgs = document.querySelectorAll('header img');
+      for (var bi = 0; bi < bizImgs.length; bi++) {
+        var bsrc = bizImgs[bi].getAttribute('src') || '';
+        if (bsrc.indexOf('business') < 0) continue;
+        var top = bizImgs[bi], pp = bizImgs[bi].parentElement, g = 0;
+        while (pp && pp.tagName !== 'HEADER' && g < 8) {
+          try { if ((getComputedStyle(pp).cursor || '') === 'pointer') top = pp; } catch(e){}
+          pp = pp.parentElement; g++;
+        }
+        try { top.style.pointerEvents = 'none'; } catch(e){}
+      }
+      // 隐藏授权信息弹窗（授权至/续费/降级/切换授权码/机器码等）
+      var modals = document.querySelectorAll('.MuiModal-root, .MuiDialog-root, [role="dialog"]');
+      for (var mi = 0; mi < modals.length; mi++) {
+        var mt = cleanText(modals[mi]);
+        if (mt.indexOf('尊贵的商业版用户') >= 0 || mt.indexOf('授权至') >= 0 ||
+            mt.indexOf('切换授权码') >= 0 || mt.indexOf('授权常见问题') >= 0 ||
+            mt.indexOf('降级到个人版') >= 0 || mt.indexOf('立即续费') >= 0) {
+          hideEl(modals[mi]);
+        }
+      }
     } catch(e){}
   }
   try {
@@ -272,7 +293,7 @@ def extract_from_image(image, dst_dir):
 
 
 def patch_index(text):
-    if "slc license-less stub" in text:
+    if "MutationObserver(hideUnwanted)" in text:
         return text
     m = re.search(r"\n?\s*<script type=\"module\"", text)
     if not m:
