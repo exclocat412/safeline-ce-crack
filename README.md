@@ -89,6 +89,7 @@ sudo python3 /tmp/safeline_noauth.py --dir /data/safeline
 - 修改管理员密码时后端返回的英文密码策略错误（`password length too short`、`password need digit` 等）会在前端显示为中文提示
 - 删除「在线客服设置」卡片和「雷池在线客服」悬浮入口/弹窗，`/api/open/system/customer_service` 后端路由也一并删除
 - 加强 JA4 指纹库改为本地快照：mgt 的 JA4 下载地址被改到容器内 nginx 的本地文件，`challenge.rivers.chaitin.cn` 重新屏蔽，升级加强情报不再访问外网、也不再报 `fetch ja4 library failed`
+- 修正 DNS 服务器配置卡片里的「保存/删除」按钮与输入框垂直错位的问题（对齐到输入框中线）
 
 ## 文件
 

@@ -39,7 +39,7 @@ MGT = "safeline-mgt"
 
 # 9.4.7 的反向工程补丁：把授权相关路由的 options 指针指向全零 rodata，
 # 使 mgt 启动时 routes.Add 跳过这些路由（不是 nginx 层 404，后端路由本身不存在）。
-RELEASE_TAG = "v1.0.11"
+RELEASE_TAG = "v1.0.12"
 PATCHED_MGT = {
     "amd64": ("safeline-mgt-9.4.7-amd64.patched.gz",
               "745e7fc2351dcaa928294b2bae502b8147aba9653e9b419a355be26c6b66bb83"),
@@ -182,8 +182,30 @@ STUB = r'''
   };
   function hideEl(el){ if (el) el.style.setProperty('display', 'none', 'important'); }
   function cleanText(el){ return (el && el.textContent || '').replace(/\s+/g, ' ').trim(); }
+  function fixDnsButtonLayout(){
+    try {
+      var cards = document.querySelectorAll('.MuiPaper-root');
+      for (var ci = 0; ci < cards.length; ci++) {
+        var card = cards[ci];
+        if (cleanText(card).indexOf('DNS 服务器配置') < 0) continue;
+        var btns = card.querySelectorAll('button');
+        for (var bi = 0; bi < btns.length; bi++) {
+          var bt = cleanText(btns[bi]);
+          if (bt !== '保存' && bt !== '删除') continue;
+          var wrap = btns[bi].parentElement;
+          if (!wrap) continue;
+          wrap.style.setProperty('padding-top', '0', 'important');
+          wrap.style.setProperty('align-self', 'center', 'important');
+          if (wrap.parentElement) {
+            wrap.parentElement.style.setProperty('align-items', 'center', 'important');
+          }
+        }
+      }
+    } catch(e){}
+  }
   function hideUnwanted(){
     try {
+      fixDnsButtonLayout();
       // 彻底移除在线客服插件（脚本、样式、悬浮按钮、弹窗、iframe）
       var kills = document.querySelectorAll('script[src*="widget-bot"], link[href*="widget-bot"], body > .widget-bot-button, body > .widget-bot-modal, iframe[src*="help.waf-ce.chaitin.cn"]');
       for (var ki = 0; ki < kills.length; ki++) {
