@@ -806,6 +806,8 @@ def main():
     src = Path(__file__).resolve().parent
     for name in ("safeline_crack.py", "safeline_noauth.py"):
         s = src / name
+        if not s.is_file():
+            s = src.parent / name
         if s.is_file():
             shutil.copy2(s, install_dir / name)
     log("配置已写入 %s（compose: %s 模式）" % (install_dir, "bridge" if compat else "host"))
