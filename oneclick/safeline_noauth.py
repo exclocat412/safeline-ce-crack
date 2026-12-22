@@ -39,12 +39,12 @@ MGT = "safeline-mgt"
 
 # 9.4.7 的反向工程补丁：把授权相关路由的 options 指针指向全零 rodata，
 # 使 mgt 启动时 routes.Add 跳过这些路由（不是 nginx 层 404，后端路由本身不存在）。
-RELEASE_TAG = "v1.0.14"
+RELEASE_TAG = "v1.0.15"
 PATCHED_MGT = {
     "amd64": ("safeline-mgt-9.4.7-amd64.patched.gz",
-              "57fad9f87109266f2c838013a4ac390cc43e3e7d0540e0ef8da7d3558c75abc5"),
+              "787add7c4a54f4f4a20c0e5c40d3f45344aca1b168ea6fa096dd1aca6f565e08"),
     "arm64": ("safeline-mgt-9.4.7-arm64.patched.gz",
-              "d0ca617b89e56ac95d575051c8b7f98690eadd76ffebc90f85105ca9dc921ad6"),
+              "a0d9a2360b125ea72893914e76153a868d5f47d58ddc1131ddfb4fa54015803d"),
 }
 # 官方 9.4.7 镜像里原始 UPX 打包 mgt 的 sha256，用于确认镜像与补丁匹配
 ORIG_MGT = {
