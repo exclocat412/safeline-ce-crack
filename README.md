@@ -91,6 +91,7 @@ sudo python3 /tmp/safeline_noauth.py --dir /data/safeline
 - 加强 JA4 指纹库改为本地快照：mgt 的 JA4 下载地址被改到容器内 nginx 的本地文件，`challenge.rivers.chaitin.cn` 重新屏蔽，升级加强情报不再访问外网、也不再报 `fetch ja4 library failed`
 - 修正 DNS 服务器配置卡片里的「保存/删除」按钮与输入框垂直错位的问题（对齐到输入框中线）
 - IP 威胁情报库改为本地快照：mgt 的威胁情报下载地址改成容器内 nginx 本地文件，社区版/加强版 IP 情报都离线提供，IP 组「升级为加强情报」不再报 `failed to request server`
+- IP 组的「更新」按钮也全部本地化：搜索引擎爬虫 IP 使用本地 `/api/crawler_info` 快照，恶意 IP 情报组使用本地 `/api/blacklist/encrypted` 快照，不再访问 `challenge.rivers.chaitin.cn` / `tserver.rivers.chaitin.cn`
 
 ## 文件
 
