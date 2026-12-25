@@ -1,6 +1,6 @@
 # SafeLine CE 9.4.7 本地化破解 / 一键安装
 
-当前稳定版本：**v2.0.0**
+当前稳定版本：**v2.0.1**
 
 针对 SafeLine（雷池 WAF）社区版 9.4.7 的本地化部署脚本：
 
@@ -55,6 +55,22 @@ curl -fsSLk -o /tmp/safeline-install.sh \
 
 sudo bash /tmp/safeline-install.sh --uninstall --yes --dir /data/safeline
 ```
+
+## 与官方断联说明
+
+- 核心服务（mgt / detector / luigi / chaos / fvm / tengine，含 Linux host 模式 tengine）均通过
+  `extra_hosts` 将 21 个官方及相关域名指向 `127.0.0.1`，包含：
+  `waf-ce.chaitin.cn`、`waf.chaitin.com`、`wdocs.waf.chaitin.com`、`docs.waf.chaitin.com`、
+  `rivers.chaitin.cn`、`rivers-telemetry.chaitin.cn`、`challenge.rivers.chaitin.cn`、
+  `namechallenge.rivers.chaitin.cn`、`tserver.rivers.chaitin.cn`、
+  `safeline-square-0.rivers.chaitin.cn`、`safeline-square-0.dev.rivers.ctopt.cn`、
+  `dev.rivers.ctopt.cn`、`safeline-cloud.chaitin.com`、`injectionwaf.chaitin.com`、
+  `demo.waf.chaitin.com`、`help.waf-ce.chaitin.cn`、`web2gpt.chaitin.cn`、`chuangx.chaitin.cn`、
+  `leads.chaitin.net`、`www.chaitin.cn`、`chaitin.cn`
+- mgt 设置 `RIVER_ADDR=127.0.0.1:1`，关闭 `RIVER_SELFCHECK` / `RIVER_CN_CAPABILITY_GATE` /
+  `RIVER_WIRE_V2` / `RIVER_HEARTBEAT_EVIDENCE`；`share_fingerprint=false`
+- 面板前端拦截官方域名的 fetch/XHR、`window.open` 与 `<a>` 跳转；运行期不加载在线客服脚本
+- 官方版本检查、遥测、shared-plan 上传等域名均解析到本地回环，无法建立外网连接
 
 ## 本地数据快照
 

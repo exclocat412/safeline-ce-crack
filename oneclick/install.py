@@ -34,9 +34,11 @@ IMAGE_TAG_DEFAULT = "9.4.7"
 POSTGRES_TAG = "15.18"
 HOSTS = [
     "waf-ce.chaitin.cn", "waf.chaitin.com", "wdocs.waf.chaitin.com",
+    "docs.waf.chaitin.com",
     "rivers.chaitin.cn", "rivers-telemetry.chaitin.cn",
     "challenge.rivers.chaitin.cn", "namechallenge.rivers.chaitin.cn",
     "safeline-square-0.rivers.chaitin.cn", "tserver.rivers.chaitin.cn",
+    "safeline-square-0.dev.rivers.ctopt.cn", "dev.rivers.ctopt.cn",
     "safeline-cloud.chaitin.com", "injectionwaf.chaitin.com", "demo.waf.chaitin.com",
     "help.waf-ce.chaitin.cn", "web2gpt.chaitin.cn", "chuangx.chaitin.cn",
     "leads.chaitin.net", "www.chaitin.cn", "chaitin.cn",
@@ -335,6 +337,8 @@ def compose_yaml(compat, demo=False):
     container_name: safeline-tengine
     restart: always
     image: ${IMAGE_PREFIX}/safeline-tengine${REGION}${ARCH_SUFFIX}:${IMAGE_TAG}
+    extra_hosts:
+@@HOSTS@@
     volumes:
       - /etc/localtime:/etc/localtime:ro
       - /etc/resolv.conf:/etc/resolv.conf:ro

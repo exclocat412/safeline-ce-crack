@@ -46,9 +46,11 @@ FALLBACK_KEY = b"9JEf$Ce^V39VbSag"          # licenseIntegrityKey() 在 env 为�
 BACKUP_NAME = ".safeline-crack-backup.json"
 OFFICIAL_HOSTS = [
     "waf-ce.chaitin.cn", "waf.chaitin.com", "wdocs.waf.chaitin.com",
+    "docs.waf.chaitin.com",
     "rivers.chaitin.cn", "rivers-telemetry.chaitin.cn",
     "challenge.rivers.chaitin.cn", "namechallenge.rivers.chaitin.cn",
     "safeline-square-0.rivers.chaitin.cn", "tserver.rivers.chaitin.cn",
+    "safeline-square-0.dev.rivers.ctopt.cn", "dev.rivers.ctopt.cn",
     "safeline-cloud.chaitin.com", "injectionwaf.chaitin.com", "demo.waf.chaitin.com",
     "help.waf-ce.chaitin.cn", "web2gpt.chaitin.cn", "chuangx.chaitin.cn",
     "leads.chaitin.net", "www.chaitin.cn", "chaitin.cn",
@@ -398,7 +400,8 @@ def patch_compose_extra_hosts(install_dir):
     bak = path.with_name(path.name + ".bak-slc")
     if not bak.exists():
         shutil.copy2(path, bak)
-    targets = ["safeline-mgt", "safeline-detector", "safeline-luigi", "safeline-chaos", "safeline-fvm"]
+    targets = ["safeline-mgt", "safeline-detector", "safeline-luigi",
+               "safeline-chaos", "safeline-fvm", "safeline-tengine"]
     changed = False
     for cname in targets:
         idx = None
@@ -418,20 +421,42 @@ def patch_compose_extra_hosts(install_dir):
             if len(l) - len(l.lstrip()) < indent:
                 break
             end += 1
-        if any(re.match(r"^\s*extra_hosts:\s*$", l) for l in lines[idx:end]):
-            continue
-        img = None
+        extra_idx = None
         for t in range(idx, end):
-            if re.match(r"^\s*image:\s*", lines[t]):
-                img = t
+            if re.match(r"^\s*extra_hosts:\s*$", lines[t]):
+                extra_idx = t
                 break
-        if img is None:
-            continue
-        ins = [" " * indent + "extra_hosts:"] + [
-            " " * (indent + 2) + '- "%s:127.0.0.1"' % h for h in OFFICIAL_HOSTS
-        ]
-        lines[img + 1:img + 1] = ins
-        changed = True
+        if extra_idx is None:
+            img = None
+            for t in range(idx, end):
+                if re.match(r"^\s*image:\s*", lines[t]):
+                    img = t
+                    break
+            if img is None:
+                continue
+            ins = [" " * indent + "extra_hosts:"] + [
+                " " * (indent + 2) + '- "%s:127.0.0.1"' % h for h in OFFICIAL_HOSTS
+            ]
+            lines[img + 1:img + 1] = ins
+            changed = True
+        else:
+            eh_indent = len(lines[extra_idx]) - len(lines[extra_idx].lstrip())
+            j = extra_idx + 1
+            while j < end:
+                l = lines[j]
+                if l.strip() and (len(l) - len(l.lstrip()) <= eh_indent):
+                    break
+                j += 1
+            existing_hosts = set()
+            for l in lines[extra_idx:j]:
+                mm = re.search(r'["\']?([^"\'\s]+):127\.0\.0\.1', l)
+                if mm:
+                    existing_hosts.add(mm.group(1))
+            missing = [h for h in OFFICIAL_HOSTS if h not in existing_hosts]
+            if missing:
+                add = [" " * (eh_indent + 2) + '- "%s:127.0.0.1"' % h for h in missing]
+                lines[j:j] = add
+                changed = True
     if changed:
         path.write_text("\n".join(lines) + "\n")
     return changed

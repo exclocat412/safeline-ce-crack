@@ -39,7 +39,7 @@ MGT = "safeline-mgt"
 
 # 9.4.7 的反向工程补丁：把授权相关路由的 options 指针指向全零 rodata，
 # 使 mgt 启动时 routes.Add 跳过这些路由（不是 nginx 层 404，后端路由本身不存在）。
-RELEASE_TAG = "v2.0.0"
+RELEASE_TAG = "v2.0.1"
 PATCHED_MGT = {
     "amd64": ("safeline-mgt-9.4.7-amd64.patched.gz",
               "787add7c4a54f4f4a20c0e5c40d3f45344aca1b168ea6fa096dd1aca6f565e08"),
@@ -52,6 +52,17 @@ ORIG_MGT = {
     "arm64": "c9619700d0b3850ee948fa14ad27026e3d583ce27d1ee6d02f2325799f541d62",
 }
 
+OFFICIAL_HOSTS = [
+    "waf-ce.chaitin.cn", "waf.chaitin.com", "wdocs.waf.chaitin.com",
+    "docs.waf.chaitin.com",
+    "rivers.chaitin.cn", "rivers-telemetry.chaitin.cn",
+    "challenge.rivers.chaitin.cn", "namechallenge.rivers.chaitin.cn",
+    "safeline-square-0.rivers.chaitin.cn", "tserver.rivers.chaitin.cn",
+    "safeline-square-0.dev.rivers.ctopt.cn", "dev.rivers.ctopt.cn",
+    "safeline-cloud.chaitin.com", "injectionwaf.chaitin.com", "demo.waf.chaitin.com",
+    "help.waf-ce.chaitin.cn", "web2gpt.chaitin.cn", "chuangx.chaitin.cn",
+    "leads.chaitin.net", "www.chaitin.cn", "chaitin.cn",
+]
 RUNTIME_JS_NAME = "ui-polyfill-9f2c1a.js"
 SCRIPT_TAG = '<script src="/assets/%s"></script>\n' % RUNTIME_JS_NAME
 
@@ -111,11 +122,22 @@ STUB = r'''
     return null;
   }
   function getPath(u){ try { return new URL(u, location.href).pathname; } catch(e){ return u ? String(u).split('?')[0] : ''; } }
+  var OFFICIAL_HOST_RE = /(^|\.)(chaitin\.cn|chaitin\.com|ctopt\.cn|chaitin\.net|safepoint\.cloud)$/i;
+  function isOfficialUrl(u){
+    try {
+      var x = new URL(u, location.href);
+      if (!x.hostname || x.hostname === location.hostname) return false;
+      return OFFICIAL_HOST_RE.test(x.hostname);
+    } catch(e){ return false; }
+  }
   var origFetch = window.fetch ? window.fetch.bind(window) : null;
   if (origFetch) {
     window.fetch = function(input, init){
       var url = (typeof input === 'string') ? input : (input && input.url) || '';
       var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+      if (isOfficialUrl(url)) {
+        return Promise.resolve(new Response(JSON.stringify({data:null, err:'offline-blocked', msg:'已禁止访问官方网络'}), {status:503, headers:{'Content-Type':'application/json'}}));
+      }
       var b = resp(getPath(url), method);
       if (b) return Promise.resolve(new Response(JSON.stringify(b), {status:200, headers:{'Content-Type':'application/json'}}));
       if (origFetch && getPath(url) === '/api/open/system' && method === 'GET') {
@@ -172,8 +194,13 @@ STUB = r'''
     };
   }
   var XO = XMLHttpRequest.prototype.open, XS = XMLHttpRequest.prototype.send;
-  XMLHttpRequest.prototype.open = function(method, url){ this.__slc_m = (method||'GET').toUpperCase(); this.__slc_u = url; return XO.apply(this, arguments); };
+  XMLHttpRequest.prototype.open = function(method, url){ this.__slc_m = (method||'GET').toUpperCase(); this.__slc_u = url; this.__slc_blocked = isOfficialUrl(url); return XO.apply(this, arguments); };
   XMLHttpRequest.prototype.send = function(){
+    if (this.__slc_blocked) {
+      var self0 = this;
+      setTimeout(function(){ try { self0.onerror && self0.onerror(new Event('error')); } catch(e){} }, 0);
+      return;
+    }
     var b = resp(getPath(this.__slc_u), this.__slc_m || 'GET');
     if (b) {
       var self = this, txt = JSON.stringify(b);
@@ -188,6 +215,16 @@ STUB = r'''
     }
     return XS.apply(this, arguments);
   };
+  document.addEventListener('click', function(e){
+    try {
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (a && isOfficialUrl(a.href)) { e.preventDefault(); e.stopPropagation(); }
+    } catch(err){}
+  }, true);
+  if (window.open) {
+    var _origOpen = window.open.bind(window);
+    window.open = function(u){ if (isOfficialUrl(u)) return null; return _origOpen.apply(window, arguments); };
+  }
   function hideEl(el){ if (el) el.style.setProperty('display', 'none', 'important'); }
   function cleanText(el){ return (el && el.textContent || '').replace(/\s+/g, ' ').trim(); }
   function fixDnsButtonLayout(){
@@ -251,6 +288,11 @@ STUB = r'''
         if ((el.tagName === 'A' || el.tagName === 'BUTTON') &&
             (t === '雷池官网' || t === '采购咨询' || t === '帮助文档')) {
           hideEl(el);
+          continue;
+        }
+        if (t === '订阅更多常用 IP 组') {
+          var slk = el.closest('a,button');
+          if (slk) hideEl(slk);
           continue;
         }
         if (t === '版本通道' && el.children.length === 0) {
@@ -558,39 +600,111 @@ def ensure_selfcheck_off(install_dir):
         log("已将 RIVER_SELFCHECK 设为 off（关闭内置 text 段自检，避免授权被降级）")
 
 
-def ensure_challenge_blocked(install_dir):
-    """恢复屏蔽 challenge.rivers.chaitin.cn；JA4 改由本地 nginx 文件提供。"""
+SERVICE_BY_CONTAINER = {
+    "safeline-mgt": "mgt",
+    "safeline-detector": "detect",
+    "safeline-luigi": "luigi",
+    "safeline-chaos": "chaos",
+    "safeline-fvm": "fvm",
+    "safeline-tengine": "tengine",
+}
+
+
+def ensure_official_hosts_blocked(install_dir):
+    """确保 compose 中所有核心服务的 extra_hosts 都包含完整官方域名屏蔽列表。
+    返回配置发生变化、需要重建的 compose 服务名集合。"""
     compose = find_compose_file(install_dir)
     if not compose:
-        return
+        return set()
     path = install_dir / compose
-    text = path.read_text(errors="replace")
-    lines = text.splitlines()
-    out = []
-    changed = False
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        out.append(line)
-        if re.match(r"^\s*extra_hosts:\s*$", line):
-            indent = len(line) - len(line.lstrip())
-            j = i + 1
-            has = False
-            while j < len(lines):
-                l = lines[j]
-                if l.strip() and (len(l) - len(l.lstrip()) <= indent):
+    lines = path.read_text(errors="replace").splitlines()
+    blocks = []
+    for i, line in enumerate(lines):
+        m = re.match(r"^(\s*)container_name:\s*(\S+)\s*$", line)
+        if not m:
+            continue
+        cname = m.group(2)
+        if cname not in SERVICE_BY_CONTAINER:
+            continue
+        cindent = len(m.group(1))
+        start_i = None
+        svc_indent = None
+        for k in range(i - 1, -1, -1):
+            l = lines[k]
+            if not l.strip():
+                continue
+            ind = len(l) - len(l.lstrip())
+            if ind < cindent:
+                svc_indent = ind
+                start_i = k
+                break
+        if start_i is None:
+            continue
+        end_i = i + 1
+        while end_i < len(lines):
+            l = lines[end_i]
+            if l.strip() and (len(l) - len(l.lstrip()) <= svc_indent):
+                break
+            end_i += 1
+        blocks.append((start_i, end_i, cname))
+
+    changed_services = set()
+    for start_i, end_i, cname in reversed(blocks):
+        block = lines[start_i:end_i]
+        extra_rel = None
+        for r, l in enumerate(block):
+            if re.match(r"^\s*extra_hosts:\s*$", l):
+                extra_rel = r
+                break
+        if extra_rel is None:
+            img_rel = None
+            for r, l in enumerate(block):
+                if re.match(r"^\s*image:\s*", l):
+                    img_rel = r
                     break
-                if "challenge.rivers.chaitin.cn" in l:
-                    has = True
+            if img_rel is None:
+                continue
+            indent = len(block[img_rel]) - len(block[img_rel].lstrip())
+            ins = [" " * indent + "extra_hosts:"] + [
+                " " * (indent + 2) + '- "%s:127.0.0.1"' % h for h in OFFICIAL_HOSTS
+            ]
+            block[img_rel + 1:img_rel + 1] = ins
+            lines[start_i:end_i] = block
+            changed_services.add(SERVICE_BY_CONTAINER[cname])
+        else:
+            eh_indent = len(block[extra_rel]) - len(block[extra_rel].lstrip())
+            j = extra_rel + 1
+            while j < len(block):
+                l = block[j]
+                if l.strip() and (len(l) - len(l.lstrip()) <= eh_indent):
+                    break
                 j += 1
-            if not has:
-                out.append(" " * (indent + 2) +
-                           '- "challenge.rivers.chaitin.cn:127.0.0.1"')
-                changed = True
-        i += 1
-    if changed:
-        path.write_text("\n".join(out) + "\n")
-        log("已恢复屏蔽 challenge.rivers.chaitin.cn（JA4 改走本地文件）")
+            existing_hosts = set()
+            for l in block[extra_rel:j]:
+                mm = re.search(r'["\']?([^"\'\s]+):127\.0\.0\.1', l)
+                if mm:
+                    existing_hosts.add(mm.group(1))
+            missing = [h for h in OFFICIAL_HOSTS if h not in existing_hosts]
+            if missing:
+                add = [" " * (eh_indent + 2) + '- "%s:127.0.0.1"' % h for h in missing]
+                block[j:j] = add
+                lines[start_i:end_i] = block
+                changed_services.add(SERVICE_BY_CONTAINER[cname])
+    if changed_services:
+        path.write_text("\n".join(lines) + "\n")
+        log("已补全官方域名屏蔽配置: %s" % ", ".join(sorted(changed_services)))
+    return changed_services
+
+
+def force_offline_share_settings():
+    """关闭浏览器指纹共享，避免 tcd 在拦截页注入官方 fp.js 外链。"""
+    q = run(["docker", "exec", "safeline-pg", "psql", "-U", "safeline-ce",
+             "-d", "safeline-ce", "-c",
+             "update mgt_options set value='false' where key='share_fingerprint';"])
+    if q.returncode == 0:
+        return
+    # sqlite 兜底：通常不走到这里
+    log("设置 share_fingerprint 失败，跳过（Postgres 不可用）")
 
 
 def sanitize_license_identity(install_dir, org_name="Safeline Enterprise"):
@@ -793,18 +907,21 @@ def main():
     else:
         log("compose 已包含覆盖挂载，跳过修改")
     ensure_selfcheck_off(install_dir)
-    ensure_challenge_blocked(install_dir)
+    changed_services = ensure_official_hosts_blocked(install_dir)
+    force_offline_share_settings()
     sanitize_license_identity(install_dir, args.license_org)
 
     compose = find_compose_file(install_dir)
     base = run(["docker", "compose", "version"])
     cmd = ["docker", "compose"] if base.returncode == 0 else ["docker-compose"]
-    # 强制重建 mgt：让新的 nginx 规则生效，并重新挂载更新后的覆盖文件
+    # 重建 mgt（让新的 nginx 规则/覆盖文件生效）；如有其它服务的 hosts 配置变化也一并重建
+    recreate_services = set(changed_services)
+    recreate_services.add(get_mgt_service())
     p = run(cmd + ["-f", str((install_dir / compose).resolve()), "up", "-d",
-                   "--force-recreate", "--no-deps", get_mgt_service()], timeout=300)
+                   "--force-recreate", "--no-deps"] + sorted(recreate_services), timeout=300)
     if p.returncode != 0:
         die("重建 mgt 失败: " + p.stderr[-800:])
-    log("已重建 safeline-mgt，等待启动…")
+    log("已重建 %s，等待启动…" % ", ".join(sorted(recreate_services)))
     for _ in range(30):
         q = run(["docker", "exec", MGT, "sh", "-c",
                  "curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:1443/api/open/health"])
