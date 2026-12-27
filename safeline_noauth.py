@@ -39,7 +39,7 @@ MGT = "safeline-mgt"
 
 # 9.4.7 的反向工程补丁：把授权相关路由的 options 指针指向全零 rodata，
 # 使 mgt 启动时 routes.Add 跳过这些路由（不是 nginx 层 404，后端路由本身不存在）。
-RELEASE_TAG = "v2.0.1"
+RELEASE_TAG = "v2.0.2"
 PATCHED_MGT = {
     "amd64": ("safeline-mgt-9.4.7-amd64.patched.gz",
               "787add7c4a54f4f4a20c0e5c40d3f45344aca1b168ea6fa096dd1aca6f565e08"),
@@ -80,6 +80,12 @@ TSERVER_BLACKLIST_GZ_B64 = "H4sIAB/7KWsC/y3MywqCQBQA0H2fcddC18ZxGneCFkpP0WgX13mY
 
 STUB = r'''
 (function(){
+  try {
+    var st = document.createElement('style');
+    st.id = 'slc-hide-circular-progress';
+    st.textContent = '.MuiCircularProgress-root{display:none!important;visibility:hidden!important;}';
+    (document.head || document.documentElement).appendChild(st);
+  } catch(e){}
   var LICENSE_PATHS = {
     '/api/open/system/authorize': 1,
     '/api/open/system/edition': 1,
@@ -248,9 +254,26 @@ STUB = r'''
       }
     } catch(e){}
   }
+  function fixLoadingSpinner(){
+    try {
+      var sps = document.querySelectorAll('.MuiCircularProgress-root');
+      for (var i = 0; i < sps.length; i++) {
+        var sp = sps[i];
+        var cs = getComputedStyle(sp);
+        var w = parseFloat(cs.width) || 0;
+        var p = sp.parentElement;
+        var pcs = p ? getComputedStyle(p) : null;
+        var isPageSpinner = (w >= 80) || (p && pcs && pcs.zIndex === '999');
+        if (!isPageSpinner) continue;
+        hideEl(sp);
+        if (p && pcs && pcs.zIndex === '999') hideEl(p);
+      }
+    } catch(e){}
+  }
   function hideUnwanted(){
     try {
       fixDnsButtonLayout();
+      fixLoadingSpinner();
       // 彻底移除在线客服插件（脚本、样式、悬浮按钮、弹窗、iframe）
       var kills = document.querySelectorAll('script[src*="widget-bot"], link[href*="widget-bot"], body > .widget-bot-button, body > .widget-bot-modal, iframe[src*="help.waf-ce.chaitin.cn"]');
       for (var ki = 0; ki < kills.length; ki++) {
